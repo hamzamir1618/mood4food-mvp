@@ -123,6 +123,11 @@ def _from_trace(trace: list[dict], counts: dict) -> list[str]:
                 out.append(f"{count:,} of them aren't {word}, so I kept those.")
         elif kind == "cooking":
             out.append(f"{count:,} of them are {asked}.")
+        elif kind == "meaning":
+            out.append(
+                f"No rule reads “{asked}”, so I compared your words with each dish's description "
+                f"and kept the {count:,} closest in meaning."
+            )
         elif kind == "closest":
             if count:
                 out.append(
@@ -164,6 +169,8 @@ def _scoring(blueprint: dict) -> str:
     line = f"I scored the {_n(count, 'dish', 'dishes')} left on {_join(parts)}"
     if u.get("u_distance") is not None:
         line += ", with distance counting a little"
+    if u.get("u_semantic") is not None:
+        line += ", and on how close each is in meaning to what you said"
     line += "."
     if u.get("u_taste") is None:
         line += " Taste sat out: I don't know your taste yet, and you didn't name a flavour."

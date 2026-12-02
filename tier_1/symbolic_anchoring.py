@@ -14,7 +14,7 @@ from neo4j import GraphDatabase
 
 from config import settings
 from pipeline.ingredients import ALLERGEN_TAGS, VOCABULARY
-from tier_1 import query_words
+from tier_1 import context_search, query_words
 
 # ── Config ──────────────────────────────────────────────────────────────────
 CONTRACTS_DIR = Path(__file__).resolve().parent / "contracts"
@@ -1214,6 +1214,12 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
             c["closeness"] = asking.closeness(wanted, c)
             c["meets"] = asking.meets(wanted, c)
         trace.append({"step": "closest", "count": sum(1 for c in candidates if c["closeness"] > 0)})
+
+    # What no rule reads ("for a rainy evening") is searched by meaning, among the dishes the
+    # rules let through. Last, so it can only narrow them.
+    candidates, by_meaning = context_search.nearest(candidates, str(intent.get("raw_input") or ""))
+    if by_meaning:
+        trace.append(by_meaning)
 
     if not candidates:
         msg = "No matches even after maximum relaxation attempts."

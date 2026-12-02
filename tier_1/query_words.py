@@ -118,6 +118,10 @@ def asks_for_nearby(text: str) -> bool:
 
 
 # What the app cannot do. Saying so is the difference between a silent miss and an honest one.
+# "Hot" about the weather, not the food: "so hot today" isn't a request for spice.
+HOT_WEATHER = re.compile(
+    r"\bhot(?=\s+(?:outside|out|weather|days?|nights?|afternoons?|summers?|today|tonight)\b)", re.I
+)
 UNSUPPORTED = (
     (
         re.compile(
@@ -146,7 +150,16 @@ UNSUPPORTED = (
         "judge a restaurant's atmosphere",
     ),
     (
-        re.compile(r"\b(cold|chilled|iced|piping hot|served hot)\b", re.I),
+        # The food's temperature, not the weather's ("cold outside") or an illness ("I have a cold")
+        re.compile(
+            r"\b(?:cold(?=\s+(?:drinks?|beverages?|coffee|tea|water|shakes?|desserts?|soups?|"
+            r"noodles|food|dish|dishes|meals?))|"
+            r"(?<!have a )(?<!got a )(?<!caught a )(?<!it's )(?<!it’s )(?<!it is )"
+            r"(?<!i'm )(?<!i’m )(?<!i am )(?<!so )(?<!feeling )(?<!feel )(?<!getting )cold"
+            r"(?!\s+(?:outside|out|weather|days?|nights?|evenings?|mornings?|winters?|today|tonight))|"
+            r"chilled|iced|piping hot|served hot)\b",
+            re.I,
+        ),
         "know how a dish is served",
     ),
 )

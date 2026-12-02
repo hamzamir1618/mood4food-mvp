@@ -5,6 +5,8 @@ Reads Silver-zone `data/dishes_v2.csv`, constructs a contextual culinary documen
 dish, embeds all 2,545 dishes with ONNXMiniLM_L6_V2 (384-dim, ONNX Runtime, no PyTorch),
 and saves L2-normalized float16 vectors to `data/dish_embeddings.npz` (~1.9 MB).
 
+Seed the graph afterwards (python -m pipeline.seed): the vectors travel with the dishes.
+
 Usage:
     python -m pipeline.build_embeddings
 """
@@ -22,6 +24,7 @@ from tier_2.semantic_index import (
     DEFAULT_INDEX_PATH,
     SemanticIndex,
     dish_document,
+    document_hash,
 )
 
 BATCH_SIZE = 128
@@ -50,6 +53,7 @@ def build_embeddings(
         out_path,
         dish_ids=np.asarray(dish_ids),
         vectors=vectors,
+        hashes=np.asarray([document_hash(r) for r in rows]),
     )
     elapsed = time.perf_counter() - t0
     size_mb = out_path.stat().st_size / (1024 * 1024)

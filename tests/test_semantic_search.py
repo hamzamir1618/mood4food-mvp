@@ -91,7 +91,8 @@ def test_semantic_term_scores_with_honest_confidence_and_reason():
     assert term.confidence == SEMANTIC_CONFIDENCE
     assert term.confidence < 1.0
     assert term.utility > 0.8
-    assert "semantic fit" in term.sentence
+    assert "close" in term.sentence
+    assert "%" not in term.sentence
 
 
 def test_score_dish_prefers_semantically_matching_candidate():

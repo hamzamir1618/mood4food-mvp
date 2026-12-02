@@ -94,6 +94,14 @@ async def startup_event():
             "index stays empty until the next restart."
         )
 
+    # The embedding model and the dish vectors, off the request path: the first search would
+    # otherwise wait for them. In a thread, so the health check never does.
+    import threading
+
+    from tier_2 import semantic_index
+
+    threading.Thread(target=semantic_index.warm, daemon=True).start()
+
     provider = os.environ.get("RESTAURANT_PROVIDER", "neo4j").upper()
     log.info(f"STARTUP: Active restaurant data source is: {provider}")
 

@@ -74,3 +74,9 @@ def test_a_refusal_quotes_what_was_said():
 def test_a_word_from_the_menus_themselves_counts(monkeypatch):
     monkeypatch.setattr(domain, "_menu_words", lambda: frozenset({"pogaca"}))
     assert domain.check("pogaca").food
+
+
+@pytest.mark.parametrize("text", ["what's popular here?", "do you deliver", "is it open now"])
+def test_a_question_the_app_cant_answer_still_reaches_its_honest_answer(text):
+    """Not "nothing about food": the pipeline goes on to say what it can't do, and why."""
+    assert domain.check(text).food

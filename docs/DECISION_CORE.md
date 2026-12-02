@@ -43,10 +43,11 @@ Every term returns a utility (0–1), a confidence (0–1) and a sentence.
 
 | Term | What it measures | Confidence comes from |
 |---|---|---|
-| Taste | Weighted distance between the dish's six taste values and what the user wants | The dish's `taste_source` (original 1.0 … global prior 0.25) |
+| Taste | Weighted distance between the dish's six taste values and what the user wants | The dish's `taste_source` (original 0.8 … global prior 0.25) |
 | Budget | Price against a target band | The dish's `price_status` (trusted 1.0, verified 0.9, unverified 0.6) |
 | Health | A goal-specific nutrition score | The dish's `nutrition_confidence` (high 1.0, medium 0.7, low 0.4, none 0) |
 | Context | Meal fit, time of day, weather | 1.0 when a rule applies; otherwise the term is left out |
+| Meaning (`semantic`) | How close the dish's description, or a situation it suits, is to the part of the request no rule reads | 0.85 always; left out when rules read the whole request or nothing is close |
 | Distance | How far the restaurant is from the location the user sent | 1.0 for the restaurant's own coordinates, 0.7 for its sector's centre; left out without a location |
 | Novelty | A multiplier for dishes recommended or passed over in the last 7 days | — |
 
@@ -69,6 +70,10 @@ u_taste = 1 − Σ_d w_d · |dish_d − want_d| / Σ_d w_d
 - **Why not cosine:** cosine similarity scored an intensely sweet dessert and a barely sweet side identically (0.9234). This measure separates them.
 - **A dish's taste is an estimate, and counts as one (2026-09-21).** "Original" means the value arrived with the source data, which generated it; 1,139 dishes share 72 profiles. Its confidence is 0.8, the same as the keyword estimate, not the 1.0 that would say someone tasted the dish.
 - **The sentence names what was asked for and how strong the dish is,** for example "You asked for sweet; this is strongly sweet."
+
+### Meaning
+
+`Preferences.query_text` is what `tier_1/context_search.py` leaves after the rules have read the request and its refusals are cut out, and is empty when nothing is left. Its weight is 0.25 beside the three core weights, which sum to 1. `tier_2/semantic_index.py` has the similarity and the situations; `docs/METHODOLOGY_AND_JUSTIFICATIONS.md` section 3 says why. `SEMANTIC_SEARCH=0` turns it off.
 
 ### Budget
 

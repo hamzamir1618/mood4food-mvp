@@ -206,8 +206,9 @@ class Preferences:
     importance: dict[str, float] = field(default_factory=lambda: {d: 1.0 for d in TASTE_DIMS})
     learned_from: int = 0  # approvals the taste and importance were learned from
     peers: dict[str, int] = field(default_factory=dict)  # dish_uid -> similar users approving
-    query_text: str = ""  # original user request, for contextual semantic matching
+    query_text: str = ""  # the request to match by meaning; "" when rules read all of it
     semantic_scores: dict[str, float] = field(default_factory=dict)  # dish_uid -> raw cosine
+    situations: dict[str, float] = field(default_factory=dict)  # facet asked for -> raw cosine
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -591,36 +592,31 @@ def distance_term(dish: dict) -> Term:
 
 def semantic_term(dish: dict, prefs: Preferences) -> Term:
     """
-    Contextual semantic fit between the user's request and the dish's full culinary
-    context (cuisine, ingredients, flavour, nutrition band, occasion), using ONNX
-    MiniLM-L6-v2 embeddings. Sits out when no semantic scores were computed.
+    How close the dish's description (cuisine, ingredients, flavour, nutrition band, occasion)
+    is in meaning to the request, by MiniLM-L6-v2 embeddings. Sits out when there are no scores:
+    the request was read in full by rules, or the model can't be reached. The reason names the
+    part of the description that is closest, which a rule put there from the dish's own data.
     """
     uid = str(dish.get("dish_id") or "")
     raw_sim = prefs.semantic_scores.get(uid)
     if raw_sim is None:
         return Term(0.0, 0.0, "", False)
-    from tier_2.semantic_index import calibrate_similarity
+    from tier_2.semantic_index import FACETS, calibrate_similarity, dish_facets
 
     utility = calibrate_similarity(float(raw_sim))
-    pct = int(round(utility * 100))
-    if utility >= SUMMARY_GOOD:
-        return Term(
-            utility,
-            SEMANTIC_CONFIDENCE,
-            f"Closely matches the context of your request ({pct}% semantic fit).",
-            phrase="matches what you asked for closely",
-        )
-    if utility >= 0.4:
-        return Term(
-            utility,
-            SEMANTIC_CONFIDENCE,
-            f"Fits the general context of your request ({pct}% semantic fit).",
-        )
-    return Term(
-        utility,
-        SEMANTIC_CONFIDENCE,
-        f"Only loosely matched to the wording of your request ({pct}% semantic fit).",
-    )
+    if utility < 0.4:
+        return Term(utility, SEMANTIC_CONFIDENCE, "Only loosely like what you described.")
+    suits = [f for f in dish_facets(dish) if f in prefs.situations]
+    if suits:
+        part = FACETS[max(suits, key=prefs.situations.get)][1]
+        sentence = f"Like what you described: {part}."
+        phrase = f"is like what you described: {part}"
+    else:
+        sentence = "Taken as a whole, its description is close to what you said."
+        phrase = "is close in meaning to what you said"
+    if utility < SUMMARY_GOOD:
+        phrase = ""
+    return Term(utility, SEMANTIC_CONFIDENCE, sentence, phrase=phrase)
 
 
 def novelty(dish: dict, prefs: Preferences) -> tuple[float, str]:
@@ -814,9 +810,10 @@ def rank(candidates: list[dict], prefs: Preferences) -> list[dict]:
     """Scores every candidate; best first, ties broken by the other terms then by name."""
     semantic_scores = prefs.semantic_scores
     if prefs.query_text and not semantic_scores and candidates:
-        from tier_2.semantic_index import score_query_candidates
+        from tier_2.semantic_index import score_query_candidates, situations
 
         semantic_scores = score_query_candidates(prefs.query_text, candidates)
+        prefs = replace(prefs, situations=situations(prefs.query_text))
     prefs = replace(
         prefs,
         price_pool=sorted(_cost(c, prefs.party_size)[1] for c in candidates),
@@ -866,6 +863,8 @@ def build_preferences(
     Preferences from the parsed query, the session's scoring context (persona, goal,
     learned taste, history, time and weather) and, from the sliders, explicit weights.
     """
+    from tier_1.context_search import meaning  # it reads this module's word patterns
+
     context = context or {}
     persona_chosen = persona is not None  # a persona picked for this ranking overrides learning
     persona = persona or context.get("persona") or DEFAULT_PERSONA
@@ -935,5 +934,5 @@ def build_preferences(
         hour=context.get("hour"),
         temperature_c=context.get("temperature_c"),
         persona=persona,
-        query_text=str(intent.get("raw_input") or "").strip(),
+        query_text=meaning(str(intent.get("raw_input") or "")),
     )

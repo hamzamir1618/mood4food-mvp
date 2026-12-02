@@ -14,7 +14,7 @@ An early project proposal framed Tier 2 ranking as a "Nash Equilibrium debate lo
    $$u_i(s_i^*, s_{-i}^*) \ge u_i(s_i, s_{-i}^*) \quad \forall s_i \in S_i.$$
    In dish recommendation, "Health", "Budget", and "Taste" are **evaluation criteria of a single decision-maker**, not autonomous strategic agents with conflicting private payoff matrices. A dish's calorie count does not choose a strategy in response to its price.
 2. **No meaningful strategy space or payoff matrix:** The decision variable is a single discrete choice $d \in \mathcal{D}_{\text{safe}}$ from the set of dishes that survive hard constraints. Treating attributes of $d$ as "players" forces artificial payoff functions with no game-theoretic interpretation.
-3. **Inefficiency and non-uniqueness:** Non-cooperative Nash Equilibria are not guaranteed to be unique or Pareto-efficient (as in the Prisoner's Dilemma). A recommender system, by contrast, must select a **Pareto-efficient** dish that maximizes the user's stated and learned preferences.
+3. **Inefficiency and non-uniqueness:** Non-cooperative Nash Equilibria are not guaranteed to be unique or Pareto-efficient (as in the Prisoner's Dilemma). A recommender system, by contrast, should pick the dish that best fits one user's stated and learned preferences. (A weighted sum with positive weights picks a Pareto-efficient option only where every option is scored on the same terms. Here a term can sit out for one dish and not another, and confidence shrinks utilities, so we don't claim Pareto efficiency for the raw criteria.)
 
 ### 1.2 The Valid Replacement: Confidence-Weighted Multi-Criteria Decision Analysis (MCDA)
 
@@ -53,15 +53,43 @@ Every constant in [tier_2/scoring.py](file:///d:/OFFICE%20WORK/FIPE/Code/MVP/tie
 | Constant / Weight | Value | Justification |
 |---|---|---|
 | Core weights $(w_h, w_b, w_t)$ | Normalized to sum to `1.0` (default `1/3` each; overridden by sliders, persona, query words, or learned weights) | User-controlled primary trade-off simplex. Query words shift defaults smoothly (`"cheap"` or `"healthy"` → `0.60`; both → `0.40` each; `"fancy"` → budget `0.15`). Moving any slider overrides defaults immediately. |
-| `SEMANTIC_WEIGHT` | `0.25` | Sits alongside the `1.0` core simplex (~20% share when active). Large enough that contextual queries (*"warm comfort food for a rainy evening"*) lift contextually matched dishes to #1, while small enough that dragging Health/Budget/Taste sliders still dominates. |
+| `SEMANTIC_WEIGHT` | `0.25` | Sits alongside the `1.0` core simplex (~20% share when active). It applies only to a request with words no rule reads; for any other it sits out. Chosen by judgement; section 2.1 shows how little the pick depends on it. |
 | `SEMANTIC_CONFIDENCE` | `0.85` | Dense embeddings are automated semantic estimates, never 1.0 human ground truth; keeping $c < 1$ applies honest shrinkage consistent with the rest of the model. |
 | `DISTANCE_WEIGHT` | `0.15` | Tier 1 (`api/location.py`) already prunes restaurants beyond `10 km` when closer options match. Because surviving restaurants are already nearby, a larger distance weight would add a near-constant offset to every dish and mute the user's three sliders. Linearly decays from `1.0` at `≤ 3 km` to `0.0` at `12 km` (matching Islamabad's sector geometry). |
 | `CONTEXT_WEIGHT` / `CONTEXT_WEIGHT_EXPLICIT` | `0.10` / `0.30` | Implicit clock/weather signals (e.g., hot afternoon >32°C, cold evening <12°C, late night) are weak nudges (`0.10`) so they never hijack an explicit preference. When the user explicitly names a meal or asks for something *"filling"* (`0.30`), context becomes a primary tie-breaker. |
-| `CRAVING_IMPORTANCE` | `4.0` | An explicitly craved flavour (*"something spicy"*) must outweigh the 5 unmentioned dimensions combined; `4.0` gives the craved dimension 44% of total taste weight against 5 baseline dimensions (`4 / (4 + 5)`), preventing unmentioned dimensions from drowning out the craving. |
+| `CRAVING_IMPORTANCE` | `4.0` | For a user with a known taste, a craved flavour (*"something spicy"*) gets 44% of the taste weight (`4 / (4 + 5)`): the largest single share, against 11% for each other dimension, but less than the five others together (5.0 would tie them). So the craving leads without erasing the learned taste. For a guest only the craved dimensions count, so this constant changes nothing. |
 | `NEUTRAL_UTILITY` | `0.50` | Exact midpoint of $[0, 1]$: maximum-entropy neutral prior for missing data. |
 | `PEER_PULL` / `PEER_SATURATION` | `0.15` / `3` | Collaborative signal closes at most 15% of the remaining gap to `1.0`, saturating at 3 similar-taste approvals. Upward-only so cold-start or niche dishes are never penalized for having few users. |
 | `NOVELTY` multipliers | `0.7` (rejected), `0.8` (≤3d), `0.9` (≤7d) | Strong enough to prevent recommending the same dish twice in a row while still allowing an overwhelmingly superior match to recover after a week. |
 | Provenance confidences | Price: `1.0 / 0.9 / 0.6`; Nutrition: `1.0 / 0.7 / 0.4`; Taste: `0.8 / 0.5 / 0.4 / 0.25`; Auto-imported: `× 0.85` | Directly encodes data lineage: human-verified menu prices carry `1.0`, unverified OCR prices `0.6`; taste values from source templates carry `0.8` (not `1.0`, since no human tasted the dish), down to `0.25` for global priors. |
+
+---
+
+### 2.1 How Much the Pick Depends on These Weights
+
+The weights are judgements, not fitted values, so `scripts/weight_sensitivity.py` measures what happens when each one is wrong. It fetches the real candidates for 31 requests (the 23 golden ones and 8 that describe a situation), then ranks them again with each weight multiplied by 0.5, 0.75, 1.25 and 1.5. The gap is how far below the original pick the new one scored, by the model as it stands.
+
+| Weight | Picks changed, of 31 (× 0.5 / 0.75 / 1.25 / 1.5) | Largest gap |
+|---|---|---|
+| Health | 12 / 2 / 2 / 3 | 0.053 |
+| Budget | 2 / 1 / 4 / 12 | 0.050 |
+| Taste | 7 / 2 / 0 / 0 | 0.044 |
+| Meaning | 1 / 0 / 0 / 0 | 0.051 |
+| Context | 1 / 1 / 0 / 1 | 0.021 |
+| Craved flavour | 0 / 0 / 0 / 0 | – |
+| Worst macro's share | 1 / 0 / 0 / 0 | 0.023 |
+
+A 25% error in any one weight changes at most 4 of 31 picks, and then by less than 0.01 on a 0–1 score. Halving health or raising budget by half changes 12, usually to a dish scoring within 0.01: many dishes are nearly tied, which is also why the sliders have an effect. Every variation passes the golden set's 36 safety and 29 relevance checks.
+
+The way the terms are combined matters more than the weights. With the same utilities:
+
+| Combination | Picks changed, of 31 | Median / largest gap | Relevance | Safety |
+|---|---|---|---|---|
+| Plain average | 16 | 0.033 / 0.233 | 28/29 | 36/36 |
+| Same weights, no confidences | 15 | 0.040 / 0.113 | 29/29 | 36/36 |
+| TOPSIS (Hwang & Yoon, 1981), same weights | 15 | 0.035 / 0.090 | 29/29 | 36/36 |
+
+So this is not a plain average under another name: the two disagree on half the requests. But disagreeing isn't being better, and these checks are too coarse to say which is right (29 of 29 against 28). That needs people's judgements (`eval/EVAL_SPEC.md`). All 31 requests are a guest's, so learned taste and distance aren't exercised, and the gaps are measured by the model itself.
 
 ---
 
@@ -83,9 +111,15 @@ flowchart LR
 ```
 
 - **Tier 1 (Symbolic Hard Safety):** One Neo4j Cypher query (`SAFE_FOR_THE_USER`) removes every dish that violates allergies, diet, halal, or budget ceilings — and withholds dishes with unknown allergens whenever an allergen is excluded. Semantic search **never** overrides Tier 1.
-- **Tier 2 (Dense Contextual Retrieval):** `pipeline/build_embeddings.py` embeds all 2,545 dishes into a compact **1.74 MB** `float16` vector index (`data/dish_embeddings.npz`) using **`ONNXMiniLM_L6_V2`** (384-dim sentence embeddings on ONNX Runtime — zero PyTorch, ~80 MB RAM, compatible with Render's 512 MB free tier). Each dish document encodes its name, cuisine description, ingredients, sensory flavour profile, nutrition/protein band, sharing size, and weather/occasion context.
-- **Honest Calibration:** Raw cosine similarities are mapped through fixed calibrated bounds (`[0.15, 0.62]` → `[0, 1]`) rather than per-query min-max normalization, ensuring out-of-domain queries cannot artificially inflate an unrelated dish to 100%.
-- **Latency:** ~86–108 ms per new query on CPU, and sub-millisecond on cached refinements and dialogue question probes.
+- **What is searched by meaning** (`tier_1/context_search.py`): only the part of a request no rule reads. *"Something spicy under 1000"* is read in full by rules and is never embedded. *"Something for a rainy evening, no chicken"* is searched for *"something for a rainy evening"*: what the request refuses is cut out first, because an embedding can't read "no" (*"no onion"* sits next to Onion Rings), and Tier 1 excludes it. Roman Urdu is put into English first (*"barish"*, *"nashta"*), from a fixed glossary.
+- **Retrieval:** among the dishes Tier 1 let through, the 100 closest in meaning are kept. It can only narrow, so it can't bring back a dish a rule removed. A dish's similarity is the higher of two: the request against its whole description, and the request against each **situation** the dish suits. The second is there because one part of a long description counts for little: before it, *"it is freezing outside"* scored about zero for every dish. The nine situations are written by hand, as 18 sentences (`SITUATIONS` in `tier_2/semantic_index.py`); that request nearly repeats one of them, so it shows the mechanism and is not evidence that it generalises.
+- **What a dish suits is decided by rule, not by the model** (`dish_facets`): warming (a soup, a karahi, a pulao by name), for sharing (serves two or more), high in protein (30 g or more) and so on. The model only decides which situation the request describes. So a reason such as *"Like what you described: a warming dish for cold or rainy weather"* states something recorded about the dish.
+- **Vectors:** `pipeline/build_embeddings.py` embeds all 2,545 dishes offline with **`ONNXMiniLM_L6_V2`** (384 dimensions, ONNX Runtime, no PyTorch), and `pipeline/seed.py` writes each to its dish in Neo4j, where its description hasn't changed since. Only the request is embedded while someone waits. Memory on Render's free tier hasn't been measured.
+- **Calibration:** similarities map through fixed bounds (`[0.15, 0.62]` → `[0, 1]`), not per-query min–max, and when nothing reaches 0.30 the term sits out instead of ranking noise. These bounds were set by hand on example requests.
+- **The food check:** a request with no food word (*"it is freezing outside"*) is let in when it is closer to situations people eat in than to other subjects. *"What is the capital of France"* is still refused.
+- **Baseline:** `SEMANTIC_SEARCH=0` switches all of it off. With it off, the golden set's 23 picks are the same as before this work. With it on, two change (*"comfort food"* and *"a heavy protein meal for the gym"*), and the checks are 36/36, 29/29 and 92/92 either way.
+- **How far it generalises:** 14 phrasings tried after it was built: 5 found the right situation (*"caught in a downpour"*, *"got the flu"*, *"I can barely swallow"*, *"cousins are visiting"*, *"snow on the Margallas"*), 1 was debatable (*"need to stay awake in class"*: light), 1 was wrong (*"I'm shivering"*: cooling) and 7 found none. A small, informal check by the authors.
+- **What isn't known:** whether people prefer the results. The golden set has no request that only describes a situation. The labelled evaluation (`eval/EVAL_SPEC.md`) is what will say. *"Romantic"* is not searched: the app has no data on a restaurant's atmosphere and says so. *"I had a terrible day at work"* is let in, but is like no description closely enough to narrow anything.
 
 ---
 
@@ -178,13 +212,16 @@ Mood4Food builds on four established research areas:
 ## 8. 60-Second Spoken Defense Answers (Viva Cheat-Sheet)
 
 - **"Why did you replace Nash Equilibrium?"**
-  > *"Nash Equilibrium models independent rational players choosing best-response strategies against each other. In food recommendation, health, budget, and taste aren't strategic opponents — they're criteria of one user's preference ordering, and a Nash equilibrium can even be Pareto-dominated. Replacing it with confidence-weighted MCDA is mathematically valid, guarantees Pareto-efficient ranking, and lets us shrink uncertain data toward a neutral 0.5 prior."*
+  > *"Nash Equilibrium models independent rational players choosing best-response strategies against each other. In food recommendation, health, budget, and taste aren't strategic opponents — they're criteria of one user's preference ordering, and a Nash equilibrium can even be Pareto-dominated. Confidence-weighted MCDA models what is really there, one person's trade-off between criteria, and lets us shrink uncertain data toward a neutral 0.5 prior."*
 
 - **"Aren't you just using basic averages?"**
   > *"No — if you open 'The scores' on any dish, you can see the exact formula: every term is weighted by user-controlled or learned weights, multiplied by its provenance confidence, and shrunk toward 50 when uncertain. Inside those terms we use asymmetric AMDR macro penalties so high fat can't hide behind carbs, L1 intensity-aware flavour distance instead of cosine, continuous band-to-rank budget blending, novelty decay, ChromaDB peer pull, and 384-dim ONNX semantic similarity."*
 
 - **"Why are you using keyword matching instead of context-based search?"**
-  > *"We upgraded to hybrid neuro-symbolic retrieval: Tier 1 Neo4j symbolic rules remain the strict hard safety filter because embeddings cannot safely enforce 'no peanuts' or 'halal', while Tier 2 now embeds all 2,545 dishes with ONNX MiniLM-L6-v2 over their full culinary, nutritional, and occasion context. A query like 'warm comfort food for a rainy evening' retrieves soups in ~90 ms with zero keyword overlap."*
+  > *"We don't rely on it any more. An LLM reads the sentence, a fixed embedding model finds dishes by meaning, and rules enforce safety and compute the score. It is embedding search over situations we defined by hand: 'caught in a downpour' shares no word with them and still finds warming dishes. It is patchy: of 14 new phrasings, 5 were clearly right and 7 matched no situation, where we narrow nothing rather than guess. 'No onion' never reaches the embedding, because embeddings can't read 'no', and nothing the model finds can bring back a dish the allergy rules removed."*
+
+- **"How did you choose the weights?"**
+  > *"By judgement, and we tested how much that matters. Changing any one weight by 25% changes at most 4 of 31 picks, each by less than 0.01. A plain average changes 16 of 31, so the method matters more than the numbers. Which one people prefer is what our labelled evaluation is for."*
 
 - **"Where is your Data Lake concept?"**
   > *"Our pipeline implements a three-zone Medallion Lakehouse: Bronze holds raw menu photographs, OCR logs, and USDA/Open Food Facts snapshots; Silver (`pipeline/` → `dishes_v2.csv`) performs vocabulary normalization, allergen inference, USDA bootstrap calibration, and isolates 247 suspect rows into quarantine with 12-fact per-row provenance; Gold serves the curated data simultaneously through Neo4j, our 384-dim vector index, and Redis session contracts."*
