@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mood4Food: judge the dishes</title>
+<style>
+  :root { --ink: #1d1b18; --muted: #6b655c; --line: #e4ddd2; --paper: #fbf8f3; --yes: #2f7d4f; --no: #b3372f; --maybe: #8a6d1f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--paper); }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .muted { color: var(--muted); }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; margin: 16px 0 24px; overflow: hidden; }
+  .bar > div { height: 100%; background: var(--ink); width: 0; transition: width .2s; }
+  .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; margin-bottom: 14px; }
+  .label { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin-bottom: 6px; }
+  .query { font-size: 20px; font-weight: 600; }
+  .criteria { margin-top: 10px; padding-left: 12px; border-left: 3px solid var(--line); }
+  .dish { font-size: 19px; font-weight: 600; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 10px 0 0; }
+  dt { color: var(--muted); }
+  dd { margin: 0; }
+  .buttons { display: flex; gap: 10px; flex-wrap: wrap; margin: 18px 0 8px; }
+  button { font: inherit; padding: 10px 16px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--ink); cursor: pointer; }
+  button.yes { background: var(--yes); border-color: var(--yes); color: #fff; }
+  button.no { background: var(--no); border-color: var(--no); color: #fff; }
+  button.maybe { background: #fff; border-color: var(--maybe); color: var(--maybe); }
+  button.picked { outline: 3px solid var(--ink); outline-offset: 2px; }
+  kbd { font: 12px ui-monospace, monospace; border: 1px solid currentColor; border-radius: 3px; padding: 0 4px; opacity: .8; }
+  input { font: inherit; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; width: 260px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Is this dish a good answer?</h1>
+  <p class="muted">Each card shows someone's request, what a good answer looks like, and one dish the app returned.
+    You don't see which version of the app returned it. Judge the dish against the request and its description only.
+    Price and safety are checked separately, so judge whether the dish fits what was asked for.</p>
+
+  <div id="start" class="card">
+    <div class="label">Your name</div>
+    <div class="row">
+      <input id="name" autocomplete="off" placeholder="as it should appear in the report">
+      <button id="go">Start</button>
+    </div>
+  </div>
+
+  <div id="work" class="hidden">
+    <div class="row muted"><span id="count"></span><span style="flex:1"></span><button id="export">Export relevance.jsonl</button></div>
+    <div class="bar"><div id="progress"></div></div>
+    <div class="card">
+      <div class="label">The request</div>
+      <div class="query" id="query"></div>
+      <div class="criteria"><div class="label">A good answer</div><div id="criteria"></div></div>
+    </div>
+    <div class="card">
+      <div class="label">The dish</div>
+      <div class="dish" id="dish"></div>
+      <dl id="facts"></dl>
+    </div>
+    <div class="buttons">
+      <button class="yes" data-v="yes">Relevant <kbd>Y</kbd></button>
+      <button class="no" data-v="no">Not relevant <kbd>N</kbd></button>
+      <button class="maybe" data-v="maybe">Can't tell <kbd>?</kbd></button>
+      <span style="flex:1"></span>
+      <button id="back">Back <kbd>←</kbd></button>
+      <button id="next">Next <kbd>→</kbd></button>
+    </div>
+    <p class="muted" id="done"></p>
+  </div>
+</main>
+<script>
+const ITEMS = __ITEMS__;
+const KEY = "mood4food-judge-__KEY__";
+let S = JSON.parse(localStorage.getItem(KEY) || "null") || {name: "", at: 0, answers: {}};
+const $ = id => document.getElementById(id);
+const pairKey = it => it.query_id + "|" + it.dish_id;
+const save = () => localStorage.setItem(KEY, JSON.stringify(S));
+
+function show() {
+  const n = ITEMS.length, judged = ITEMS.filter(it => S.answers[pairKey(it)]).length;
+  $("count").textContent = `${judged} of ${n} judged`;
+  $("progress").style.width = (n ? 100 * judged / n : 100) + "%";
+  $("done").textContent = judged === n ? "All judged. Export the file and send it on." : "";
+  if (!n) { $("query").textContent = "Nothing to judge."; return; }
+  const it = ITEMS[S.at], d = it.dish;
+  $("query").textContent = it.query;
+  $("criteria").textContent = it.criteria;
+  $("dish").textContent = d.name;
+  const facts = [
+    ["Restaurant", [d.restaurant, d.area].filter(Boolean).join(", ")],
+    ["Kind", (d.category || "").replace(/_/g, " ")],
+    ["Price", d.price ? `Rs ${d.price.toLocaleString()}` + (d.serves && d.serves !== "1" ? ` (serves ${d.serves})` : "") : "not known"],
+    ["Ingredients", (d.ingredients || []).join(", ") || "not known"],
+    ["Comes with", d.included],
+  ].filter(f => f[1]);
+  $("facts").replaceChildren(...facts.flatMap(([k, v]) => {
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = k; dd.textContent = v; return [dt, dd];
+  }));
+  for (const b of document.querySelectorAll("[data-v]")) b.classList.toggle("picked", S.answers[pairKey(it)] === b.dataset.v);
+}
+
+function answer(v) {
+  S.answers[pairKey(ITEMS[S.at])] = v;
+  if (S.at < ITEMS.length - 1) S.at++;
+  else { const next = ITEMS.findIndex(it => !S.answers[pairKey(it)]); if (next >= 0) S.at = next; }
+  save(); show();
+}
+function move(d) { S.at = Math.max(0, Math.min(ITEMS.length - 1, S.at + d)); save(); show(); }
+
+function exportFile() {
+  const when = new Date().toISOString();
+  const lines = ITEMS.filter(it => S.answers[pairKey(it)]).map(it => JSON.stringify({
+    query_id: it.query_id, dish_id: it.dish_id,
+    relevant: {yes: true, no: false, maybe: null}[S.answers[pairKey(it)]],
+    judged_by: S.name, judged_at: when,
+  }));
+  const missing = ITEMS.length - lines.length;
+  if (missing && !confirm(`${missing} dishes aren't judged yet. Export the ${lines.length} that are?`)) return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], {type: "application/json"}));
+  a.download = "relevance.jsonl"; a.click();
+}
+
+$("name").value = S.name;
+$("go").onclick = () => {
+  const name = $("name").value.trim();
+  if (!name) return alert("Your name goes in the report next to the judgements.");
+  S.name = name; save();
+  $("start").classList.add("hidden"); $("work").classList.remove("hidden"); show();
+};
+for (const b of document.querySelectorAll("[data-v]")) b.onclick = () => answer(b.dataset.v);
+$("back").onclick = () => move(-1);
+$("next").onclick = () => move(1);
+$("export").onclick = exportFile;
+document.addEventListener("keydown", e => {
+  if ($("work").classList.contains("hidden") || e.target.tagName === "INPUT") return;
+  const k = e.key.toLowerCase();
+  if (k === "y") answer("yes");
+  else if (k === "n") answer("no");
+  else if (k === "?" || k === "/") answer("maybe");
+  else if (k === "arrowleft") move(-1);
+  else if (k === "arrowright") move(1);
+});
+if (S.name) $("go").click();
+</script>
+</body>
+</html>
