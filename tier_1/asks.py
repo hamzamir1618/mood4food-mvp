@@ -265,7 +265,7 @@ def phrase(asks: list[Ask]) -> str:
     """The request in a few words, as a menu would say it: "spicy chicken karahi"."""
     order = {"taste": 0, "cuisine": 1, "food": 2, "dish": 3}
     words = [a.words for a in sorted(asks, key=lambda a: order.get(a.kind, 9)) if a.kind in order]
-    return " ".join(words)
+    return " ".join(dict.fromkeys(words))  # "pizza" the cuisine and the dish is said once
 
 
 # ── Conflicts: asking for what your own rules forbid ─────────────────────────

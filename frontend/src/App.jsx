@@ -74,6 +74,8 @@ export default function App() {
   const [trouble, setTrouble] = useState(null); // {kind: 'offline' | 'nomatch', message}
   // A request that wasn't about food: said on the home screen, with examples to try instead.
   const [notFood, setNotFood] = useState(null); // {reply, examples}
+  // Rules said in an earlier request ("I'm allergic to peanuts"), kept until Start over.
+  const [kept, setKept] = useState([]);
   const [areasOpen, setAreasOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [aboutOpen, setAboutOpen] = useState(false);
@@ -98,6 +100,7 @@ export default function App() {
 
   useEffect(() => {
     api.me().then((r) => setUser(r.user)).catch(() => {});
+    api.remembered().then((r) => setKept(r.remembered || [])).catch(() => {});
   }, []);
 
   /** Every reply is either a question or a recommendation; both carry a line to show. */
@@ -109,6 +112,7 @@ export default function App() {
         return;
       }
       setNotFood(null);
+      if (Array.isArray(reply.remembered)) setKept(reply.remembered);
       if (reply.reply) showToast(reply.reply);
       if (reply.type === 'question') {
         setQuestion(reply.question);
@@ -259,6 +263,16 @@ export default function App() {
     setPhase('home');
   }, []);
 
+  /** Start over: the server forgets the earlier rules and the pick, and the screen goes home. */
+  const startOver = useCallback(async () => {
+    const done = await run(() => api.startOver());
+    if (!done) return;
+    setKept([]);
+    setQuery('');
+    restart();
+    showToast("Started over. I've forgotten what you told me earlier.");
+  }, [restart, run, showToast]);
+
   const back = useCallback(() => {
     if (phase === 'question') restart();
     else if (phase === 'pick') restart();
@@ -329,6 +343,8 @@ export default function App() {
           onTaste={() => setTasteOpen(true)}
           notFood={notFood}
           onExample={(text) => start(text)}
+          kept={kept}
+          onStartOver={startOver}
         />
       )}
 

@@ -18,6 +18,7 @@ def allows(adj: Adjustments, dish: dict) -> bool:
         (
             adj.ceiling is None or price <= adj.ceiling,
             adj.price_below is None or price < adj.price_below,
+            adj.price_above is None or price > adj.price_above,
             adj.category is None or dish.get("category") == adj.category,
             dish.get("category") not in adj.exclude_categories,
             dish.get("restaurant_name") not in adj.exclude_restaurants,
@@ -56,6 +57,13 @@ def candidates_under(
     intent, context = adjusted(intent, context, adj)
     prefs = build_preferences(intent, context)
     kept = [c for c in pool if allows(adj, c)]
+    # A party's limit is what the table pays: four single plates at Rs 1,500 don't fit 5,000,
+    # though each plate does (Tier 1 checked the plate against the limit).
+    party, limit = int(context.get("party_size") or 1), intent.get("budget_max_pkr")
+    if party > 1 and limit and limit < 999_999:
+        from tier_2.scoring import group_total
+
+        kept = [c for c in kept if group_total(c, party) <= limit]
     if adj.health_above is not None:
         kept = [
             c

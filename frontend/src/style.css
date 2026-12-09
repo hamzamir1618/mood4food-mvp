@@ -770,6 +770,7 @@ a.btn-accent:hover { color: var(--on-accent); }
 
 /* Not a request for food: said under the field, with something to try instead. */
 .not-food { margin-top: 12px; padding: 10px 12px; border-left: 3px solid var(--accent); background: var(--tint); }
+.kept { margin-top: 12px; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border-left: 3px solid var(--rule); }
 .not-food-examples { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; padding-top: 8px; }
 
 /* What's wrong with the account details, on the screen they were typed on. */

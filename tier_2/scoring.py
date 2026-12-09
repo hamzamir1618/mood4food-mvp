@@ -22,6 +22,7 @@ is in docs/DECISION_CORE.md.
 """
 
 import bisect
+import math
 import re
 from dataclasses import dataclass, field, replace
 
@@ -308,19 +309,40 @@ def _serves(dish: dict) -> float:
     return float(low or high or 1)
 
 
+def orders(dish: dict, party_size: int) -> int:
+    """How many of this dish a party orders: a plate for one is ordered once for each of four,
+    a dish for four once."""
+    return math.ceil(max(1, party_size) / max(1.0, _serves(dish)))
+
+
+def group_total(dish: dict, party_size: int) -> float:
+    """What the party pays in all: the price times the number ordered."""
+    return float(dish.get("price_pkr") or 0.0) * orders(dish, party_size)
+
+
 def _cost(dish: dict, party_size: int) -> tuple[float, float, float]:
-    """(menu price, cost per person, how many people share it)."""
+    """(menu price, cost per person, how many people share each one ordered)."""
     price = float(dish.get("price_pkr") or 0.0)
-    sharing = min(float(party_size), max(1.0, _serves(dish)))
-    return price, price / sharing, sharing
+    party = max(1, party_size)
+    many = orders(dish, party)
+    return price, price * many / party, party / many
 
 
 def budget_term(dish: dict, prefs: Preferences) -> Term:
     price, cost, sharing = _cost(dish, prefs.party_size)
-    each = f" ({_rs(cost)} each for {prefs.party_size})" if sharing > 1 else ""
+    party = max(1, prefs.party_size)
+    many = orders(dish, party)
+    if party > 1 and many > 1:
+        each = f" × {many} for {party}: {_rs(price * many)} in all, {_rs(cost)} each"
+    elif sharing > 1:
+        each = f" ({_rs(cost)} each for {party})"
+    else:
+        each = ""
     status = dish.get("price_status") or "unverified"
     confidence = PRICE_STATUS_CONFIDENCE.get(status, 0.6)
     ceiling, usual = prefs.budget_ceiling, prefs.typical_spend
+    if ceiling and party > 1:
+        ceiling = ceiling / party  # "dinner for 4 under 5000": the limit is the table's
     # "Cheap" is a statement about price even without a figure: cheaper is better, and
     # price counts in full, as for the frugal persona. Treated as "no budget" it counted
     # at half and scored everything up to the median price the same, so once health could

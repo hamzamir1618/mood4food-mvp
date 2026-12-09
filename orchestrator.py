@@ -7,6 +7,7 @@ Open: http://localhost:8000/
 """
 
 import logging
+import sys
 import uuid
 from pathlib import Path
 
@@ -35,6 +36,20 @@ from api.recalculate import router as recalculate_router
 from api.submit import router as submit_router
 from api.taste import router as taste_router
 from config import settings
+
+
+# A log line must never fail a request. structlog prints the request's text, and a Windows
+# console can't encode "🍕🔥", so the request died with a 500. Anything the console can't
+# show is written as an escape instead.
+def never_fail_on_text(*streams) -> None:
+    for stream in streams:
+        try:
+            stream.reconfigure(encoding="utf-8", errors="backslashreplace")
+        except (AttributeError, ValueError):  # not a text stream that can be reconfigured
+            pass
+
+
+never_fail_on_text(sys.stdout, sys.stderr)
 
 # ── Config ──────────────────────────────────────────────────────────────────
 CONTRACTS_DIR = Path(__file__).resolve().parent / "tier_1" / "contracts"

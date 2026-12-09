@@ -183,6 +183,58 @@ def rules(run: Run) -> None:
         run.check(rec is not None and not broke, f"“{text}”: no {allergen} shown", f"{broke}")
 
 
+def _session_pick(run: Run, client: httpx.Client, text: str) -> dict | None:
+    """A request in an ongoing session (one cookie), skipping any question to the pick."""
+    turn: dict = {"text": text, "new": True}
+    for _ in range(5):
+        reply = run._post(client, turn)
+        if reply is None or reply.get("type") == "not_food":
+            return reply
+        if reply.get("type") == "recommendation":
+            return reply
+        turn = {"skip": True}
+    return None
+
+
+def carry_over(run: Run) -> None:
+    print("\n== One session: rules carry over, follow-ups change the pick, Start over clears")
+    with httpx.Client(base_url=run.base, timeout=60) as client:
+        _session_pick(run, client, "I'm allergic to peanuts")
+        reply = _session_pick(run, client, "give me kung pao chicken") or {}
+        rec = reply.get("recommendation") or {}
+        nutty = [
+            d["name"]
+            for d in run.dishes(rec)
+            if any("nut" in a.lower() for a in d.get("allergens") or [])
+        ]
+        run.check(bool(rec) and not nutty, "peanuts, then kung pao: no nuts shown", f"{nutty}")
+        run.check(
+            "no nuts" in (reply.get("remembered") or []),
+            "the earlier allergy is remembered",
+            str(reply.get("remembered")),
+        )
+        _session_pick(run, client, "spicy chicken under 800")
+        reply = _session_pick(run, client, "same but in G-9") or {}
+        said = _walkthrough(reply.get("recommendation") or {})
+        run.check(
+            reply.get("type") == "recommendation" and "Then you said" in said,
+            "“same but in G-9” changes the last request",
+            said[:200],
+        )
+        reply = _session_pick(run, client, "ok what if I go to 4000") or {}
+        run.check(reply.get("type") == "recommendation", "“what if I go to 4000” isn't refused")
+        r = client.post("/chat/reset")
+        run.check(r.status_code == 200 and r.json() == {"remembered": []}, "Start over clears")
+
+    for text, check in [
+        ("🍕🔥 under Rs. 800/-", lambda rec: bool(rec)),
+        ("cheap desi lunch near Blue Area", lambda rec: "Blue Area" in _walkthrough(rec)),
+        ("best restaurant in Lahore", lambda rec: "Islamabad" in _walkthrough(rec)),
+    ]:
+        rec = run.ask(text)
+        run.check(rec is not None and check(rec), f"“{text}”", _walkthrough(rec or {})[:200])
+
+
 def photos(run: Run) -> None:
     from tier_1.photo_credits import COMMONS
 
@@ -260,6 +312,7 @@ def main() -> None:
     flavours(run)
     search(run)
     rules(run)
+    carry_over(run)
     photos(run)
     taste_start(run)
     if not args.no_urls:

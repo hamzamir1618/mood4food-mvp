@@ -85,6 +85,9 @@ function send(path, body, method = 'POST') {
 // ── The conversation ────────────────────────────────────────────────────────
 /** One turn: exactly one of text, answer, critique, skip or trade_off, plus an optional location. */
 export const chat = (turn) => send('/chat', turn);
+/** The rules kept from earlier requests this session ("no nuts"), and Start over to clear them. */
+export const remembered = () => get('/chat/remembered');
+export const startOver = () => send('/chat/reset');
 /** Re-ranks the dishes the query already found under new weights. No new search, no LLM. */
 export const recalculate = (weights) => send('/recalculate', weights);
 export const approve = (dishId) => send('/approve', { dish_id: dishId });

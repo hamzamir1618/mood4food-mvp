@@ -49,6 +49,7 @@ The sourcing project is expected next to this repository (`../Data-Scraper/mood4
 - **Nutrition** per serving (calories, protein, carbs, fat), computed from USDA values. `nutrition_confidence` is `high`, `medium`, `low` or `none`.
 - **Price check.** `price_status` is `trusted`, `verified` or `unverified`. A price that can't be right (under Rs 20, or over 8× the restaurant's median with no size word) quarantines the dish.
 - **Servings.** `serves_min` / `serves_max` and `price_per_person`. `serves_source` is one of `owner`, `menu`, `price_estimate` or `default`.
+- **"Hot" as a temperature.** A drink, a sweet or a "hot plate" dish whose name says "hot", with no chilli among its ingredients and nothing else in its name that says heat, gets spice 0 (`pipeline/taste_rules.served_hot`). Hot Chocolate and Hot Gulab Jamun had been read as spicy. The app applies the same rule when it reads the graph, so the correction holds before the next rebuild.
 - **Quarantine.** `quarantined` and `quarantine_reason`. The reasons are:
   - a gross price error;
   - an OCR name the owner discarded;

@@ -8,10 +8,11 @@ re-rank the candidates that query already found.
 """
 
 import logging
+import re
 
 from fastapi import HTTPException, Request
 
-from dialogue import critiques, distill, pool, questions, state
+from dialogue import critiques, distill, followup, memory, pool, questions, state
 from dialogue.state import Adjustments, Conversation, Question
 
 log = logging.getLogger(__name__)
@@ -30,6 +31,7 @@ RELAXABLE = (
     (("category",), "Any cuisine, not just {category}"),
     (("ceiling",), "Spend more than {ceiling}"),
     (("price_below",), "Forget “cheaper”"),
+    (("price_above",), "Forget “fancier”"),
     (("calories_below",), "Forget “lighter”"),
     (("calories_above", "protein_at_least"), "Forget “more filling”"),
     (("spice_above",), "Forget “spicier”"),
@@ -62,6 +64,14 @@ def handle(request: Request, turn) -> dict:
             critique = critiques.parse(text)
             if critique and _current(session_id):
                 return _refine(request, conversation or Conversation(closed=True), critique)
+        # "Same but in G-9", "what if I go to 4000": typed after a pick, it changes that request
+        # rather than starting over, and is never refused as not about food.
+        if _current(session_id) and followup.is_followup(text):
+            short = followup.the_change(text)
+            critique = critiques.parse(short) if short else None
+            if critique and len(short.split()) <= followup.BARE_MAX:
+                return _refine(request, conversation or Conversation(closed=True), critique)
+            return _follow_up(request, conversation, text)
         # Not about food at all ("(", "capital of France"): said so, before the extractor runs.
         from tier_1 import domain
 
@@ -108,13 +118,80 @@ def _new_query(request: Request, text: str) -> dict:
     conversation = Conversation()
     # A request that says who's eating has answered the party question already.
     party = questions.stated_party_size(text)
+    reply = None
     if party and party > 1 and blueprint.get("winning_dish"):
         conversation.adjustments = Adjustments(party_size=party)
-        blueprint = pool.rerank(request.state.session_id, conversation.adjustments) or blueprint
+        blueprint, reply = _for_party(request.state.session_id, conversation.adjustments, blueprint)
     question = _trade_question(request.state.session_id, blueprint)
     if question:
-        return _ask(request, conversation, question, None, "Ask for something else", blueprint)
-    return _next(request, conversation, blueprint, reply=None)
+        return _ask(request, conversation, question, reply, "Ask for something else", blueprint)
+    return _next(request, conversation, blueprint, reply=reply)
+
+
+def _for_party(session_id: str, adj: Adjustments, blueprint: dict) -> tuple[dict, str | None]:
+    """
+    The pick re-ranked for a party. When nothing feeds them all within the limit, the pick for
+    one is kept, and the line returned says so. What to order is said with the pick
+    (`party_line`, added in `_recommendation`).
+    """
+    from tier_2.scoring import _rs
+
+    party = adj.party_size or 1
+    found = pool.rerank(session_id, adj)
+    if found is None:
+        evaluation, _ = pool.held(session_id)
+        limit = (evaluation.get("source_intent") or {}).get("budget_max_pkr")
+        if limit:
+            return blueprint, (
+                f"Nothing here feeds {party} for {_rs(limit)} in all, so this is the best for one."
+            )
+        return blueprint, None
+    return found, None
+
+
+def party_line(dish: dict, party: int) -> str | None:
+    """What a party orders of the pick: "For 4: order 4 of these, Rs 3,200 in all"."""
+    from tier_2.scoring import _rs, group_total, orders
+
+    if not dish or party <= 1:
+        return None
+    many = orders(dish, party)
+    if many == 1:
+        return f"For {party}: one of these is enough, {_rs(group_total(dish, party))} in all."
+    return f"For {party}: order {many} of these, {_rs(group_total(dish, party))} in all."
+
+
+def _follow_up(request: Request, conversation: Conversation | None, text: str) -> dict:
+    """
+    Text that changes the request on screen ("same but in G-9"): read on its own, laid over the
+    request it follows (dialogue/followup.py), and run again. The party carries over unless the
+    follow-up names a new one.
+    """
+    from api.pipeline import read_request, recommend_intent
+
+    session_id = request.state.session_id
+    evaluation, _ = pool.held(session_id)
+    # What the conversation's answers had added (a budget, a cuisine, a flavour) is part of
+    # the request being followed, as much as its words were
+    held = pool.adjusted(
+        evaluation.get("source_intent") or {},
+        {},
+        conversation.adjustments if conversation else Adjustments(),
+    )[0]
+    change = followup.the_change(text)
+    # "Forget the onion thing" asks for nothing new: only the rule changes
+    reading, location = read_request(change) if re.search(r"[^\W\d_]", change) else ({}, None)
+    intent = followup.merged(session_id, held, reading, text)
+    blueprint = recommend_intent(request, intent, location)
+    party = questions.stated_party_size(text) or (
+        conversation.adjustments.party_size if conversation else None
+    )
+    fresh = Conversation(closed=True, adjustments=Adjustments(party_size=party))
+    reply = "I kept the rest of your request."
+    if party and party > 1 and blueprint.get("winning_dish"):
+        blueprint, said = _for_party(session_id, fresh.adjustments, blueprint)
+        reply = " ".join(s for s in (reply, said) if s)
+    return _recommendation(request, fresh, blueprint, reply)
 
 
 def _trade_question(session_id: str, blueprint: dict) -> Question | None:
@@ -363,6 +440,7 @@ def _ask(
             "skip_label": skip_label,
         },
         "leading": ((blueprint or {}).get("winning_dish") or {}).get("name"),
+        "remembered": memory.summary(session_id),
     }
 
 
@@ -375,6 +453,10 @@ def _recommendation(
     conversation.pending = None
     conversation.turn += 1
     state.save(session_id, conversation)
+    party = conversation.adjustments.party_size or 1
+    said = party_line(blueprint.get("winning_dish") or {}, party)
+    if said and "in all" not in (reply or ""):
+        reply = " ".join(s for s in (reply, said) if s)
     blueprint["layout"] = pick_for_session(session_id, blueprint)
     return {
         "type": "recommendation",
@@ -384,6 +466,7 @@ def _recommendation(
         "recommendation": blueprint,
         "refinements": [{"value": k, "label": v} for k, v in critiques.CRITIQUES.items()],
         "suggestions": distill.suggestions(request, session_id, conversation),
+        "remembered": memory.summary(session_id),
     }
 
 

@@ -160,7 +160,8 @@ NUMBER_WORDS = {"two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "eight": 8
 # question re-ranks for sharing.
 PARTY_SAID = re.compile(
     r"\b(?:for|feed|feeds|serves?)\s+(\d{1,2}|two|three|four|five|six|eight|ten)\b"
-    r"|\b(\d{1,2}|two|three|four|five|six|eight|ten)\s+(?:of us|people|persons|adults|guests)\b",
+    r"|\b(\d{1,2}|two|three|four|five|six|eight|ten)\s+"
+    r"(?:of us|people|persons|adults|guests|log|afraad|bande|banday|logon)\b",
     re.I,
 )
 

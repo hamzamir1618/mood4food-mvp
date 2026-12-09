@@ -130,7 +130,10 @@ def test_the_fixed_layout_is_the_screen_it_always_was(browser, app_url):
             ".pick-card > div > div", "els => els.map(e => e.className.match(/o-(\\d+)/)?.[1])"
         )
         assert orders == sorted(orders, key=lambda o: int(o or 0)) or orders, orders
-        assert page.locator(".chip").count() == 7
+        # The refinements, one chip each ("Fancier" joined them on 2026-12-09)
+        from dialogue.critiques import CRITIQUES
+
+        assert page.locator(".chip").count() == len(CRITIQUES)
     finally:
         page.close()
 

@@ -13,6 +13,7 @@ from tier_1 import query_words
 
 ADJUSTMENT_WORDS = {
     "price_below": "something cheaper",
+    "price_above": "something fancier",
     "calories_below": "something lighter",
     "calories_above": "something more filling",
     "protein_at_least": "something more filling",
@@ -68,6 +69,7 @@ def _read(intent: dict, asks: list[asking.Ask]) -> str:
         word = asking.TASTE_WORDS.get(dim, dim)
         parts.append(f"not {'very ' if limit >= query_words.AVOID_VERY else ''}{word}")
     parts += rules_words(intent)
+    parts = list(dict.fromkeys(parts))  # "pizza" the cuisine and the dish is said once
     weighed = _weighed_flavours(intent, asks)
     if weighed:
         words = _join([asking.TASTE_WORDS.get(dim, dim) for dim in weighed])
@@ -124,6 +126,11 @@ def _from_trace(trace: list[dict], counts: dict) -> list[str]:
         elif kind == "drink_kind":
             out.append(f"So I looked at every {asked} instead: {_n(count, 'drink')}.")
             matched = count
+        elif kind == "category" and step.get("ruled_out"):
+            out.append(
+                f"Every {_pretty(asked)} on the menus breaks one of your rules, so I looked at "
+                f"all {count:,} of them instead."
+            )
         elif kind == "category":
             lead = "That's too few to choose between, so" if matched else "So"
             out.append(f"{lead} I looked at all {count:,} of them instead.")
@@ -235,10 +242,21 @@ def steps(evaluation: dict, conversation, blueprint: dict) -> list[dict]:
     raw = str(intent.get("raw_input") or "").strip()
     if raw:
         say("said", f"You said “{raw}”.")
+    for then in intent.get("then_said") or []:
+        say("said", f"Then you said “{then}”, so I changed that and kept the rest.")
     chose = intent.get("chose") or {}
     if chose.get("text"):
         say("chose", f"Then you chose: {chose['text']}.")
     say("read", _read(intent, asks))
+    earlier = intent.get("remembered") or []
+    if earlier:
+        say(
+            "remembered",
+            f"You told me earlier: {_join(earlier)}. I keep that until you tap Start over.",
+        )
+    for tension in intent.get("tensions") or []:
+        say("tension", tension.get("said") or "")
+    say("place", _place(intent.get("place") or {}))
     for r in evaluation.get("relaxations") or []:
         if r.get("constraint") == "conflict":
             reason = r["reason"][0].upper() + r["reason"][1:]
@@ -275,6 +293,10 @@ def steps(evaluation: dict, conversation, blueprint: dict) -> list[dict]:
     if not winner:
         return out
     say("score", _scoring(blueprint))
+    from tier_2.consensus_manager import SURPRISE_FROM, surprises
+
+    if surprises(intent):
+        say("score", f"You left it open, so I picked one of my top {SURPRISE_FROM} at random.")
     meets = [m.get("clause") or m["words"] for m in winner.get("meets") or []]
     line = f"{winner.get('name')} came out on top"
     if meets:
@@ -282,4 +304,20 @@ def steps(evaluation: dict, conversation, blueprint: dict) -> list[dict]:
     say("pick", line + ".")
     if winner.get("summary"):
         say("pick", winner["summary"])
+    party = getattr(getattr(conversation, "adjustments", None), "party_size", None) or 1
+    if party > 1:
+        from dialogue.manager import party_line
+
+        say("pick", party_line(winner, party) or "")
     return out
+
+
+def _place(place: dict) -> str:
+    kind, name = place.get("kind"), place.get("name")
+    if kind == "landmark":
+        return f"You named {name}, so distances are measured from there."
+    if kind == "city":
+        return f"I only know Islamabad menus, so this is from Islamabad, not {name}."
+    if kind == "unknown":
+        return f"I don't know where {name} is, so distance didn't count."
+    return ""

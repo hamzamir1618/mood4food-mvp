@@ -220,7 +220,10 @@ def context_words(text: str) -> list[str]:
     urdu = [u for u in ROMAN_URDU if re.search(rf"\b{u}\b", said, re.I)]
     for pattern in _patterns():
         said = pattern.sub(" ", said)
-    rules = _rule_words()
+    from tier_1 import places
+
+    # A place is read as a place (api/pipeline.read_request): "blue" in Blue Area isn't a meaning
+    rules = _rule_words() | places.all_words()
     left = [
         w
         for w in (m.lower() for m in WORD.findall(said))
