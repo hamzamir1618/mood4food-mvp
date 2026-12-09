@@ -1,15 +1,17 @@
 """
-A request that names two flavours: the stronger leads, the other still counts.
+A request that names two flavours: the stronger leads, or both are asked for together.
 
 "Give me something hot and sweet" is read as sweet 1.0 and spice 0.5. The old rule wanted every
 other flavour at 0.4 or less, so neither led: nothing narrowed to sweet dishes, the question
-offered sandwiches, and the walkthrough said the request named no flavour.
+offered sandwiches, and the walkthrough said the request named no flavour. "I would like
+something hot and sweet" is read as sweet 1.0 and spice 0.8: both strong, so the dishes that are
+both (sweet chilli, honey chilli) are what it finds.
 """
 
 import pytest
 
 from tier_1 import asks as asking
-from tier_1.symbolic_anchoring import get_dominant_mood
+from tier_1.symbolic_anchoring import get_dominant_mood, led_flavours
 from ui.walkthrough import _read
 
 ZERO = {k: 0.0 for k in ("sweet", "salty", "sour", "bitter", "umami", "spice")}
@@ -49,8 +51,27 @@ def test_the_walkthrough_names_the_flavour_that_leads_and_the_one_that_only_coun
     assert "no particular" not in line
 
 
-def test_two_equal_flavours_are_both_said_to_count():
-    line = _said(mood(sweet=1.0, sour=1.0))
+@pytest.mark.parametrize(
+    "vector, asked",
+    [
+        (mood(sweet=1.0, spice=0.5), ["sweet"]),
+        (mood(sweet=1.0, spice=0.8), ["sweet", "spice"]),  # "i would like something hot and sweet"
+        (mood(sweet=1.0, sour=1.0), ["sweet", "sour"]),
+        (mood(sweet=1.0, sour=1.0, spice=1.0), []),  # too vague to rule anything out
+        (mood(sweet=0.6, spice=0.6), []),  # neither strong enough
+        (ZERO, []),
+    ],
+)
+def test_one_flavour_leads_or_two_are_asked_for_together(vector, asked):
+    assert led_flavours(vector) == asked
+
+
+def test_two_strong_flavours_are_both_read():
+    assert _said(mood(sweet=1.0, spice=0.8)) == "I read that as: sweet and spicy."
+
+
+def test_two_flavours_too_weak_to_rule_are_said_to_count():
+    line = _said(mood(sweet=0.6, sour=0.6))
     assert line == (
         "I read that as: sweet and sour, which count towards the score but don't rule dishes out."
     )
@@ -83,3 +104,30 @@ def test_hot_and_sweet_narrows_to_sweet_dishes_in_the_real_graph():
         float(c.get("taste_sweet") or c["taste_profile"]["sweet"]) for c in out["safe_candidates"]
     ]
     assert min(sweetness) >= 0.5, sorted(sweetness)[:5]
+
+
+def test_hot_and_sweet_read_as_both_finds_dishes_that_are_both():
+    from tier_1.symbolic_anchoring import run_anchoring_pipeline
+
+    try:
+        from accounts.store import get_driver
+
+        get_driver().verify_connectivity()
+    except Exception:
+        pytest.skip("Neo4j isn't running")
+    out = run_anchoring_pipeline(
+        {
+            "raw_input": "i would like something hot and sweet",
+            "mood_vector": mood(sweet=1.0, spice=0.8),
+        }
+    )
+    taste = [s for s in out["trace"] if s.get("step") == "taste"]
+    assert taste[0] == {
+        "step": "taste",
+        "asked": "sweet+spice",
+        "count": len(out["safe_candidates"]),
+    }
+    for c in out["safe_candidates"]:
+        assert c["taste_profile"]["sweet"] >= 0.4 and c["taste_profile"]["spice"] >= 0.4, c["name"]
+    names = " ".join(c["name"].lower() for c in out["safe_candidates"])
+    assert "chilli" in names or "honey" in names, names

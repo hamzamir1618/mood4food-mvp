@@ -149,7 +149,7 @@ def asks_of(intent: dict) -> list[Ask]:
         CATEGORIES,
         DISH_NAMES,
         asked_proteins,
-        get_dominant_mood,
+        led_flavours,
         named_dishes,
     )
 
@@ -165,9 +165,8 @@ def asks_of(intent: dict) -> list[Ask]:
         add(Ask("budget", "budget", str(float(budget)), f"{rupees(float(budget))} or less"))
 
     mood = {k: float(v or 0) for k, v in (intent.get("mood_vector") or {}).items()}
-    dominant = get_dominant_mood(mood)
-    if dominant:
-        add(Ask(f"taste:{dominant}", "taste", dominant, TASTE_WORDS.get(dominant, dominant)))
+    for flavour in led_flavours(mood):  # one, or two asked together ("hot and sweet")
+        add(Ask(f"taste:{flavour}", "taste", flavour, TASTE_WORDS.get(flavour, flavour)))
 
     term = (intent.get("preferred_category") or "").strip().lower()
     if term == "dessert":

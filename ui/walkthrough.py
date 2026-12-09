@@ -139,8 +139,15 @@ def _from_trace(trace: list[dict], counts: dict) -> list[str]:
         elif kind == "named_ingredient":
             out.append(f"{count:,} of them name what you asked for outright, so I kept those.")
         elif kind == "taste":
-            word = asking.TASTE_WORDS.get(asked, asked)
-            if relaxed:
+            # "sweet+spice": two flavours asked for together
+            word = " and ".join(asking.TASTE_WORDS.get(a, a) for a in asked.split("+"))
+            if relaxed and "+" in asked:
+                first = asking.TASTE_WORDS.get(asked.split("+")[0], asked)
+                out.append(
+                    f"Only {count} {'is' if count == 1 else 'are'} both {word}: too few, "
+                    f"so I went by {first}, the stronger of the two."
+                )
+            elif relaxed:
                 out.append(
                     f"Only {count} {'is' if count == 1 else 'are'} properly {word}: too few, "
                     f"so {word} counts towards the score instead of ruling dishes out."
