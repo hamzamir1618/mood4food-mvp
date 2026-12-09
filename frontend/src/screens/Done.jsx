@@ -1,4 +1,5 @@
 import { distance, placeLine, rupees } from '../utils.js';
+import PhotoCredit from '../components/PhotoCredit.jsx';
 
 function mapsUrl(dish) {
   const target =
@@ -28,8 +29,12 @@ export default function Done({ dish, onRestart }) {
       </div>
 
       {dish?.image_url && (
-        <div className="photo done-photo wipe" style={{ marginTop: 18 }}>
-          <img src={dish.image_url} alt={dish.name} />
+        <div style={{ marginTop: 18 }}>
+          <div className="photo done-photo wipe">
+            <img src={dish.image_url} alt={dish.name} />
+          </div>
+          {dish.is_rep_image && <div className="lab lab-sm muted pt-8">Representative image</div>}
+          <PhotoCredit credit={dish.image_credit} />
         </div>
       )}
 

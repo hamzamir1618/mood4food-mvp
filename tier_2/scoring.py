@@ -743,6 +743,7 @@ def score_dish(dish: dict, prefs: Preferences) -> dict:
         "category": dish.get("category", ""),
         "image_url": dish.get("image_url", ""),
         "is_rep_image": dish.get("is_rep_image", False),
+        "image_credit": dish.get("image_credit"),
         "human_tags": dish.get("human_tags", []),
         "taste_profile": dish.get("taste_profile", {}),
         "ingredients": dish.get("ingredients", []),

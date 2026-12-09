@@ -15,6 +15,7 @@ from neo4j import GraphDatabase
 from config import settings
 from pipeline.ingredients import ALLERGEN_TAGS, VOCABULARY
 from tier_1 import context_search, query_words
+from tier_1.photo_credits import commons, photo_credit
 
 # ── Config ──────────────────────────────────────────────────────────────────
 CONTRACTS_DIR = Path(__file__).resolve().parent / "contracts"
@@ -76,14 +77,18 @@ PRUNE_CYPHER = (
     """
 MATCH (d:Dish)
 WHERE (d.price_rs IS NULL OR d.price_rs <= $budget_max)
-  AND NOT d.category IN ["add_ons", "sides", "beverages"]
+  AND NOT d.category IN ["add_ons", "sides"]
+  // A drink is picked only when it was asked for by name ("doodh patti"), never for
+  // "something sweet": the app recommends meals, and offers drinks with them.
+  AND (d.category <> "beverages"
+       OR ($match_names AND $preferred_category <> "" AND toLower(d.name) =~ $name_pattern))
   AND """
     + SAFE_FOR_THE_USER
     + """
   // A requested category, dish or food group (see requested_match)
   AND ($preferred_category = ""
        OR toLower(d.category) CONTAINS $category_key
-       OR ($match_names AND toLower(d.name) CONTAINS $preferred_category)
+       OR ($match_names AND toLower(d.name) =~ $name_pattern)
        OR any(i IN coalesce(d.ingredients, []) WHERE i IN $preferred_ingredients)
        OR ($preferred_allergen <> "" AND $preferred_allergen IN coalesce(d.allergens, [])))
 // dish_uid is stable across re-seeds; the internal id is only a fallback for old graphs.
@@ -393,6 +398,43 @@ def relaxation_sentence(relaxations: list[dict], said: str = "") -> str:
     return " ".join(s for s in (*clashes, cannot, gave_up) if s)
 
 
+# A drink goes by several names on Islamabad menus; asking for one finds them all.
+_TEA = ("tea", "chai", "chaye", "chaey", "doodh patti", "karak", "milk tea")
+_COFFEE = ("coffee", "latte", "cappuccino", "espresso", "americano", "mocha", "flat white")
+DRINK_NAMES = {
+    **{name: _TEA for name in _TEA},
+    **{name: _COFFEE for name in ("coffee", "latte", "cappuccino", "espresso")},
+    "shake": ("shake", "milkshake"),
+    "milkshake": ("shake", "milkshake"),
+    # The other drinks the menus name most, each by its own name
+    **{name: (name,) for name in ("lassi", "juice", "lemonade", "smoothie", "mojito", "margarita")},
+}
+
+
+def named_drink(text: str) -> str | None:
+    """
+    The drink the words name, longest name first ("doodh patti", not "doodh"). The extractor
+    sometimes leaves the category empty for "doodh patti", and the word backup alone read
+    "doodh" as milk and picked a cheese burrito.
+    """
+    said = (text or "").lower()
+    for name in sorted(DRINK_NAMES, key=len, reverse=True):
+        if re.search(rf"(?<![a-z0-9]){re.escape(name)}(?![a-z0-9])", said):
+            return name
+    return None
+
+
+def name_pattern(term: str) -> str:
+    """
+    A Cypher (Java) regex for `term` as a whole word or phrase in a lower-cased dish name, with
+    an optional plural. Substring matching read "tea" inside "steamed" and "steak", and put
+    Steamed Rice at the top of a request for doodh patti.
+    """
+    names = DRINK_NAMES.get(term, (term,))
+    either = "|".join(r"\Q" + n.replace(r"\E", "") + r"\E" for n in names)
+    return r".*(?<![a-z0-9])(?:" + either + r")(?:s|es)?(?![a-z0-9]).*"
+
+
 def requested_match(term: str | None) -> dict:
     """Cypher parameters for a requested category, dish or food group."""
     term = (term or "").strip().lower()
@@ -405,6 +447,7 @@ def requested_match(term: str | None) -> dict:
         "preferred_category": term,
         "category_key": key,
         "match_names": not cuisine,
+        "name_pattern": name_pattern(term),
         "preferred_ingredients": list(ingredients),
         "preferred_allergen": term if term in ALLERGEN_TAGS and not cuisine else "",
     }
@@ -462,31 +505,64 @@ _PHOTO_ROAST_CHICKEN = _photo("1598103442097-8b74394b95c6")
 _PHOTO_SAMOSA = _photo("1601050690597-df0568f70950")
 _PHOTO_OMELETTE = _photo("1510693206972-df098062cb71")
 
+# A category's photo goes on every dish in it that no word matched, so a category gets one only
+# when every dish in it is that kind of dish. Pizza qualifies. The others don't: one Chinese
+# photo put a stir-fry on teriyaki and eel, one continental photo a steak on cordon bleu, one
+# Afghan photo a curry on mantu dumplings. No photo is better than a wrong one.
 CATEGORY_PHOTOS = {
-    "chinese_asian": _PHOTO_STIR_FRY,  # Asian stir-fry (most unmatched Asian mains are stir-fries)
-    "desi_traditional": _PHOTO_CURRY,  # curries with rice
-    "afghan": _PHOTO_CURRY,
-    "continental_upscale": _PHOTO_STEAK,  # steak and fries
-    "middle_eastern": _PHOTO_SHAWARMA,  # shawarma
-    "fast_food": _PHOTO_BURGER,  # burger
     "pizza": _PHOTO_PIZZA,
-    "beverages": _PHOTO_BEVERAGE,
-    # "cafe_bakery" and "other" are deliberately absent. They hold cakes, parathas, salads and
-    # full breakfasts alike, so no single photograph is honest for them; no photo is better
-    # than a wrong one.
 }
+# Dishes known to have no honest photo here. They map to "" and stop the search, so a later,
+# broader word ("roll", "cake") can't put a wrong photo on them.
+NO_PHOTO = ""
 KEYWORD_PHOTOS = (
     # Compound / specific dishes first so generic words ("roll", "cake", "rice") don't misfire.
-    (("spring roll", "egg roll", "samosa", "pakora", "chaat", "kachori"), _PHOTO_SAMOSA),
-    (("sushi", "maki", "sashimi", "tempura", "california roll"), _PHOTO_SUSHI),
-    (("dumpling", "momo", "gyoza", "wonton", "dim sum"), _PHOTO_DUMPLINGS),
-    (("fish cake", "crab cake"), _PHOTO_FISH),
+    (("samosa",), _PHOTO_SAMOSA),
+    (("spring roll", "egg roll", "vegetable roll"), commons("spring_roll")),
+    (("pakora", "pakoda"), commons("pakora")),
+    (
+        (
+            "cinnamon roll",
+            "swiss roll",
+            "cheese roll",
+            "chaat",
+            "kachori",
+            "pizza fries",
+            "rice bowl",
+            "shawarma plate",
+            "shwarma plate",
+            "hot chocolate",
+            "cabbage roll",
+            "summer roll",
+            "crepe",
+        ),
+        NO_PHOTO,
+    ),
+    (("sushi", "maki", "sashimi", "california roll"), _PHOTO_SUSHI),
+    (("mantu", "mantoo", "manto", "manti"), commons("mantu")),
+    (("dumpling", "momo", "gyoza", "dim sum"), _PHOTO_DUMPLINGS),
+    (("stir-fried", "stir fried"), _PHOTO_STIR_FRY),  # not "fried prawns" in batter
+    (
+        ("fried prawn", "crispy prawn", "tempura prawn", "prawn tempura", "fried shrimp"),
+        commons("fried_prawns"),
+    ),
+    (
+        ("fish and chips", "fish & chips", "fish n chips", "fried fish", "fish fry", "finger fish"),
+        commons("fish_and_chips"),
+    ),
+    (("fish finger",), commons("fish_and_chips")),
+    # Before the curries, which claim "masala": masala chai is tea.
+    (("chai", "chaye", "chaey", "doodh patti", "karak", "milk tea"), commons("chai")),
+    (("lassi",), commons("lassi")),
+    (("haleem",), commons("haleem")),
+    (("chapli",), commons("chapli")),
     (
         ("paratha roll", "tikka roll", "kebab roll", "kabab roll"),
         _photo("1626700051175-6818013e1d4f"),
     ),
-    (("omelette", "omellete", "shakshuka", "pancake", "waffle", "scrambled"), _PHOTO_OMELETTE),
+    (("omelette", "omellete", "shakshuka", "frittata"), _PHOTO_OMELETTE),
     (("biryani", "pulao", "pilaf", "mandi", "kabsa", "bukhari"), _PHOTO_BIRYANI),
+    (("soup", "yakhni"), _photo("1665594051407-7385d281ad76")),
     (
         ("noodle", "chowmein", "chow mein", "ramen", "pad thai", "phad thai", "lo mein", "udon"),
         _PHOTO_NOODLES,
@@ -504,53 +580,36 @@ KEYWORD_PHOTOS = (
             "sweet & sour",
             "chilli dry",
             "chili dry",
-            "dynamite",
         ),
         _PHOTO_STIR_FRY,
     ),
-    (("burger", "cheeseburger", "hamburger", "zinger"), _PHOTO_BURGER),
-    (("pizza", "pide", "calzone", "margherita", "pepperoni"), _PHOTO_PIZZA),
-    (("sandwich", "panini", "club", "sub", "toastie"), _PHOTO_SANDWICH),
-    (("wing", "nugget", "tender", "strip", "broast", "drumstick", "popcorn chicken"), _PHOTO_WINGS),
+    (("burger", "cheeseburger", "hamburger"), _PHOTO_BURGER),
+    (("pizza", "calzone", "margherita", "pepperoni"), _PHOTO_PIZZA),
+    (("sandwich", "panini", "club sandwich", "toastie"), _PHOTO_SANDWICH),
+    (("wing",), _PHOTO_WINGS),
+    (("nugget",), commons("nuggets")),
+    (("fried chicken", "broast", "chicken piece", "drumstick"), commons("fried_chicken")),
+    (("falafel",), commons("falafel")),
     (("fries", "wedge"), _PHOTO_FRIES),
-    (("taco", "burrito", "quesadilla", "nacho", "enchilada"), _PHOTO_TACOS),
+    (("taco", "burrito", "nacho"), _PHOTO_TACOS),
     (
-        ("pasta", "spaghetti", "macaroni", "fettuccine", "alfredo", "penne", "lasagna", "lasagne"),
+        ("pasta", "spaghetti", "macaroni", "fettuccine", "alfredo", "penne"),
         _photo("1473093295043-cdd812d0e601"),
     ),
+    (("steak", "t-bone", "ribeye", "sirloin", "tenderloin", "bistecca"), _PHOTO_STEAK),
     (
-        ("steak", "t-bone", "ribeye", "sirloin", "tenderloin", "lamb chop", "mutton chop"),
-        _PHOTO_STEAK,
-    ),
-    (
-        (
-            "fish",
-            "salmon",
-            "prawn",
-            "shrimp",
-            "lobster",
-            "squid",
-            "calamari",
-            "seafood",
-            "pomfret",
-            "snapper",
-        ),
+        ("grilled fish", "fish fillet", "salmon", "pomfret", "snapper", "sea bass", "black cod"),
         _PHOTO_FISH,
     ),
     (("sajji", "roast chicken", "chicken roast", "chargha", "rotisserie"), _PHOTO_ROAST_CHICKEN),
-    (
-        ("hummus", "meze", "mezze", "falafel", "mutabbal", "haydari", "ezme", "fattoush"),
-        _PHOTO_HUMMUS,
-    ),
-    (
-        ("soup", "yakhni", "tom yum", "hot and sour", "hot & sour"),
-        _photo("1665594051407-7385d281ad76"),
-    ),
-    (("salad", "caesar", "tabbouleh"), _photo("1512621776951-a57141f2eefd")),
-    (("wrap", "roll", "shawarma", "gyro"), _photo("1626700051175-6818013e1d4f")),
+    (("hummus", "hommus", "mutabbal", "baba ganoush"), _PHOTO_HUMMUS),
+    (("salad", "caesar"), _photo("1512621776951-a57141f2eefd")),
+    (("wrap", "roll", "shawarma", "shwarma", "gyro"), _photo("1626700051175-6818013e1d4f")),
     (
         (
             "karahi",
+            "karhai",
+            "karahai",
             "masala",
             "handi",
             "makhni",
@@ -558,60 +617,51 @@ KEYWORD_PHOTOS = (
             "qorma",
             "korma",
             "nihari",
-            "haleem",
-            "qeema",
-            "keema",
             "jalfrezi",
-            "daal",
-            "dal",
             "curry",
             "butter chicken",
             "palak",
             "paneer",
-            "rosh",
             "kofta",
         ),
         _PHOTO_CURRY,
     ),
     (
-        ("kebab", "kabab", "seekh", "tikka", "boti", "skewer", "shashlik"),
+        # Not shashlik: in Pakistan it's a stir-fry in gravy, not skewers.
+        ("seekh", "skewer", "seekh kebab", "seekh kabab"),
         _photo("1603360946369-dc9bb6258143"),
     ),
+    # After the curries, so chicken tikka masala is a curry.
+    (("tikka", "boti"), commons("tikka")),
+    (("daal", "dal", "dhal"), commons("daal")),
+    (("raita", "raitha"), commons("raita")),
+    (("paratha", "lachha"), _photo("1708783741187-ff1d081d87da")),
+    (("naan", "nan", "kulcha", "roghni"), commons("naan")),
+    (("shake", "milkshake", "malt", "frappe"), _photo("1572490122747-3968b75cc699")),
+    (("kunafa", "kunafah", "kunafeh", "knafeh", "kanafeh"), commons("kunafa")),
+    (("baklava",), commons("baklava")),
+    (("cheesecake", "cheese cake"), commons("cheesecake")),
+    (("gulab jamun", "gulab jaman"), commons("gulab_jamun")),
+    (("kheer", "rice pudding"), commons("kheer")),
+    (("gajar halwa", "gajar ka halwa", "carrot halwa", "gajrela"), commons("gajar_halwa")),
+    (("ice cream", "sundae", "gelato"), _photo("1497034825429-c343d7c6a68f")),
     (
-        ("naan", "nan", "roti", "chapati", "paratha", "puri", "kulcha", "lavash"),
-        _photo("1708783741187-ff1d081d87da"),
-    ),
-    (("ice cream", "sundae", "gelato", "kulfi"), _photo("1497034825429-c343d7c6a68f")),
-    (
-        (
-            "cake",
-            "cheesecake",
-            "brownie",
-            "lava cake",
-            "pastry",
-            "molten",
-            "tiramisu",
-            "mousse",
-            "tart",
-            "kunafa",
-            "baklava",
-            "pudding",
-            "kheer",
-            "gulab jamun",
-        ),
+        ("chocolate cake", "fudge cake", "chocolate fudge", "lava cake", "molten", "brownie"),
         _photo("1578985545062-69928b1d9587"),
     ),
     (("donut", "doughnut"), _photo("1551024601-bec78aea704b")),
-    (("shake", "malt", "smoothie", "lassi", "frappe"), _photo("1572490122747-3968b75cc699")),
     (
-        ("coffee", "tea", "chai", "espresso", "latte", "cappuccino", "americano", "mocha", "kahwa"),
+        ("coffee", "espresso", "latte", "cappuccino", "americano", "mocha", "flat white"),
         _photo("1541167760496-1628856ab772"),
     ),
+    (("mint margarita", "mint lemonade", "mint lime", "lemon mint"), commons("mint_lemonade")),
+    (("orange juice", "fresh orange", "orange fresh"), commons("orange_juice")),
+    (("mocktail", "cooler", "spritz", "punch"), _PHOTO_BEVERAGE),
+    (("fried rice", "egg rice", "chinese rice"), _PHOTO_FRIED_RICE),
     (
-        ("juice", "lemonade", "drink", "soda", "cola", "sprite", "fanta", "coke", "pepsi"),
-        _PHOTO_BEVERAGE,
+        ("steamed rice", "steam rice", "plain rice", "white rice", "boiled rice", "jasmine rice"),
+        commons("plain_rice"),
     ),
-    (("fried rice", "rice"), _PHOTO_FRIED_RICE),
 )
 # Whole words, optional plural. Substring matching put a coffee cup on 61 dishes, because
 # "platter" contains "latte" and "steak" contains "tea".
@@ -621,11 +671,34 @@ _KEYWORD_PATTERNS = tuple(
 )
 
 
-def representative_image(name: str, category: str) -> str:
-    """The stock photo for a dish: by what its name says it is, else by category, else none."""
+# What comes with a meal. It never chooses the meal's photo: "Chicken Broast With Fries" is
+# broast, not fries.
+SIDE_PHOTOS = frozenset(
+    {_PHOTO_FRIES, _PHOTO_FRIED_RICE, commons("plain_rice"), commons("raita"), commons("naan")}
+)
+_MEAL_PARTS = re.compile(r"\s+(?:with|w/|and|&)\s+|,|\+", re.I)
+
+
+def _photo_for_words(text: str, sides: bool) -> str | None:
     for pattern, url in _KEYWORD_PATTERNS:
-        if pattern.search(name or ""):
+        if pattern.search(text) and (sides or url not in SIDE_PHOTOS):
             return url
+    return None
+
+
+def representative_image(name: str, category: str) -> str:
+    """
+    The stock photo for a dish: by what its name says it is, else by category, else none.
+    The main part of the name is read first ("Kung Pao Chicken" in "Kung Pao Chicken With Egg
+    Fried Rice"); then the whole name, where a side can't decide it.
+    """
+    name = name or ""
+    head = _MEAL_PARTS.split(name, maxsplit=1)[0]
+    url = _photo_for_words(head, sides=True)
+    if url is None and head != name:
+        url = _photo_for_words(name, sides=False)
+    if url is not None:
+        return url
     return CATEGORY_PHOTOS.get(category or "", "")
 
 
@@ -750,6 +823,7 @@ def query_safe_candidates(
                         "category": cat,
                         "image_url": img_url,
                         "is_rep_image": is_rep,
+                        "image_credit": photo_credit(img_url) if is_rep else None,
                         "human_tags": record.get("human_tags") or [],
                         "ingredients": record.get("ingredients") or [],
                         "taste_profile": {
@@ -1023,6 +1097,7 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
     )
     trace[0]["count"] = len(candidates)
     trace[0]["asked"] = preferred_category
+    trace[0]["drinks"] = sum(c.get("category") == "beverages" for c in candidates)
     relaxations = [
         {
             "constraint": "conflict",
@@ -1033,8 +1108,19 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
         for c in clashes
     ]
 
+    # A drink asked for by name is never relaxed to every dish: dropping the category shuts
+    # drinks out, and "mango lassi" (2 on the menus) became a pulao. Two mango lassis are a
+    # fine choice; with none, any lassi is the next best.
+    kind = named_drink(preferred_category) if preferred_category else None
+    if kind and not candidates and kind != preferred_category.lower():
+        candidates = query_safe_candidates(
+            allergens, budget, kind, is_vegan, is_vegetarian, is_halal=is_halal
+        )
+        trace.append({"step": "drink_kind", "asked": kind, "count": len(candidates)})
+        preferred_category = kind
+
     # First attempt: With preferred category
-    if preferred_category and len(candidates) < 3:
+    if preferred_category and len(candidates) < 3 and not (kind and candidates):
         log.warning(
             "Only %d matches for preferred category '%s'. Relaxing category constraint.",
             len(candidates),

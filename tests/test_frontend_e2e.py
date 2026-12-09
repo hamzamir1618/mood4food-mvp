@@ -87,7 +87,7 @@ def pick_through(page, query: str):
     page.wait_for_selector("#query", timeout=30_000)
     page.fill("#query", query)
     page.keyboard.press("Enter")
-    for _ in range(4):
+    for _ in range(25):  # the first request after a start waits on the model warming up
         page.wait_for_timeout(2_000)
         skip = page.locator("button", has_text="Just pick for me")
         if skip.count() and skip.first.is_visible():
@@ -106,7 +106,7 @@ def the_pick(browser, url: str, query: str):
     page.wait_for_selector("#query", timeout=30_000)
     page.fill("#query", query)
     page.keyboard.press("Enter")
-    for _ in range(4):
+    for _ in range(25):  # the first request after a start waits on the model warming up
         page.wait_for_timeout(2_000)
         skip = page.locator("button", has_text="Just pick for me")
         if skip.count() and skip.first.is_visible():

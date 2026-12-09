@@ -136,3 +136,20 @@ def test_importance_learned_from_approvals_outranks_the_taps():
     )
     started = taste_start.started(taste, told_about("spicy beef", "masala"))
     assert started.importance == taste.importance
+
+
+def test_only_a_dish_with_a_photo_is_offered(monkeypatch):
+    # The cards are photographs; a dish with no honest one would be a blank card.
+    rows = [dish(n) for n in FLAVOURS]
+
+    class Driver:
+        def execute_query(self, cypher):
+            return rows, None, None
+
+    monkeypatch.setattr("accounts.store.get_driver", lambda: Driver())
+    shown = taste_start.offered(fresh=True)
+    taste_start._CACHE.update(at=0.0, dishes=None)
+    names = {d["name"] for d in shown}
+    assert names, "nothing offered"
+    assert "Spicy Beef" not in names and "Lemon Rice" not in names  # no photo for either
+    assert {"Brownie", "Burger"} <= names

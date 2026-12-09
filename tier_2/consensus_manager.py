@@ -34,6 +34,7 @@ WINNER_FIELDS = (
     "category",
     "image_url",
     "is_rep_image",
+    "image_credit",
     "human_tags",
     "ingredients",
     "taste_profile",

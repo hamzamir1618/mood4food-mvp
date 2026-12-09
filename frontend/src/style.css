@@ -849,3 +849,7 @@ a.btn-accent:hover { color: var(--on-accent); }
   border-left: 1.5px dashed var(--muted);
   pointer-events: none;
 }
+
+/* The credit a photo licence asks for: small, under the photo. */
+.photo-credit { display: block; margin-top: 3px; font-size: 10px; line-height: 1.35; color: var(--muted); text-decoration: none; overflow-wrap: anywhere; }
+a.photo-credit:hover { text-decoration: underline; }

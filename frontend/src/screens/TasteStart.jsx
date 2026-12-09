@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import PhotoCredit from '../components/PhotoCredit.jsx';
 
 /**
  * Taste in fifteen seconds: six dishes, tap the ones you'd eat.
@@ -118,6 +119,7 @@ export default function TasteStart({ onClose, onDone }) {
                       {d.restaurant_area ? ` · ${d.restaurant_area}` : ''}
                     </div>
                     <div className="small muted">Representative image</div>
+                    <PhotoCredit credit={d.image_credit} asText />
                   </button>
                 );
               })}

@@ -170,16 +170,21 @@ flowchart TD
 Mood4Food deliberately does **not** scrape dish photographs from Foodpanda, Google Maps, Instagram, or Facebook:
 - Automated scraping of delivery platforms violates Terms of Service and intellectual property rights over commercial restaurant photography.
 - Menu photographs collected by the team show printed menu text (names and prices), not individual plated dishes.
-- Using **open-license Unsplash food photography**, explicitly labelled `"Representative image"` on screen, is both legally compliant and transparent to the user.
+- Photos come from two open sources, each shown labelled `"Representative image"`: **Unsplash** (Unsplash License, no credit required) and **Wikimedia Commons** (CC BY, CC BY-SA, CC0 or public domain). Commons photos are the ones Wikipedia's own articles use to show the dish, and each is credited on screen beside the photo, with author, licence and a link, as its licence requires ([tier_1/photo_credits.py](../tier_1/photo_credits.py)).
 
-### 5.2 Dish-Specific Taxonomy Overhaul
+### 5.2 One Rule: No Photo Is Better Than a Wrong One (revised 2026-12-05)
 
-Earlier versions relied heavily on broad cuisine fallbacks (60.3% of recommendable dishes fell back to a single cuisine photo, putting noodles on dumplings/fried rice and burgers on wings/fries). The upgraded mapper in [tier_1/symbolic_anchoring.py](file:///d:/OFFICE%20WORK/FIPE/Code/MVP/tier_1/symbolic_anchoring.py#L435-L580):
-- Uses **whole-word regex boundaries** (preventing substring collisions such as `"platter"` matching `"latte"` or `"steak"` matching `"tea"`).
-- Matches **compound and specific dish classes first** (e.g., `"spring roll"`, `"sushi roll"`, `"paratha roll"`, `"fish cake"`, `"chicken manchurian with rice"` resolve to their primary dish rather than a secondary word).
-- Expands coverage to **27+ HTTP-verified dish classes** (biryani, fried rice, dumplings, wings, sandwich, grilled fish/seafood, fries, hummus/meze, Asian stir-fry, omelette/breakfast, tacos, sushi, roast chicken, samosa, pasta, soup, salad, kebab, curry, pizza, burger, etc.).
-- **Honest omission:** Mixed categories (`cafe_bakery`, `other`) deliberately have **no fallback photo** — showing no image is more honest than showing the wrong dish.
-- **Measured impact across all 1,985 recommendable dishes:** Dish-specific matches increased from **28.8% → 68.4%** (+39.6 pp), and generic category fallbacks dropped from **60.3% → 24.5%**.
+The panel's criticism, that the stock images don't match the dishes, was correct. Most of the mismatch came from one design choice: a dish whose name matched no photo got its **category's** photo, so every "continental" dish showed a steak (including chicken cordon bleu), every Afghan dish a curry (including mantu dumplings), every drink a cocktail (including mineral water), and every fast-food dish a burger (including fried chicken). Some word groups also shared a photo across different dishes: spring rolls and pakoras showed a samosa, chai showed latte art, kheer and gulab jamun showed a chocolate cake.
+
+The mapper in [tier_1/symbolic_anchoring.py](../tier_1/symbolic_anchoring.py) now follows one rule: a photo goes only on a dish it actually shows.
+- **Category photos only where the category is one kind of dish.** That leaves pizza. Every other category's fallback was removed.
+- **Each word group narrowed to what its photo shows.** Every photo was checked by eye against the dish names it lands on.
+- **The main part of a name decides, never the side.** "Chicken Broast With Fries" is fried chicken, not fries; "Kung Pao Chicken With Egg Fried Rice" is kung pao.
+- **Known dishes without an honest photo are blocked**, so a broader word later in the list can't give them a wrong one ("cinnamon roll" never gets the wrap photo).
+- **25 new photos from Wikimedia Commons** for dishes Unsplash lacks: chicken tikka and boti, naan, chai in a clay cup, lassi, daal, raita, haleem, chapli kebab, mantu, pakora, spring rolls, gulab jamun, kheer, gajar halwa, kunafa, baklava, cheesecake, fried chicken, nuggets, falafel, fried prawns, fish and chips, plain rice, orange juice and mint margarita.
+- Whole-word matching is kept, so `"platter"` never matches `"latte"`.
+
+**Measured on all 2,298 recommendable dishes.** Before: 2,158 had a photo, but 608 of those (26.5%) got their category's photo of a different dish. After: 1,199 have a photo (52%), 17 of them through a category (pizza), and 227 use the new Commons photos. Of the 2,158 dishes that had a photo before, 892 keep the same one, 294 get a correct photo instead of a wrong one, and 972 now show none, because no photo available to us shows that dish. The screen is laid out to work without a photo. Regression tests: [tests/test_representative_image.py](../tests/test_representative_image.py).
 
 ---
 
@@ -227,4 +232,4 @@ Mood4Food builds on four established research areas:
   > *"Our pipeline implements a three-zone Medallion Lakehouse: Bronze holds raw menu photographs, OCR logs, and USDA/Open Food Facts snapshots; Silver (`pipeline/` → `dishes_v2.csv`) performs vocabulary normalization, allergen inference, USDA bootstrap calibration, and isolates 247 suspect rows into quarantine with 12-fact per-row provenance; Gold serves the curated data simultaneously through Neo4j, our 384-dim vector index, and Redis session contracts."*
 
 - **"Why stock images, and why did they mismatch?"**
-  > *"We refuse to scrape Foodpanda or Google Maps photos for legal and copyright reasons, so we use open-license Unsplash photos explicitly labelled 'Representative image'. Previously 60% of dishes fell back to generic cuisine photos; we audited all 1,985 recommendable dishes, added 27+ verified dish-specific classes with specificity-ordered whole-word matching, raised dish-specific accuracy from 28.8% to 68.4%, and intentionally omit photos for mixed categories rather than showing the wrong dish."*
+  > *"You were right that they didn't match. We won't scrape restaurant photos, so every photo is an open-licence one, labelled 'Representative image', and the Wikimedia ones carry their photographer's credit. The mismatch came from giving a dish its category's photo when nothing matched its name, so cordon bleu showed a steak and mantu showed a curry. Now a photo goes only on a dish it actually shows: we removed the category fallbacks, checked every photo against the dishes it lands on, and added 25 photos of Pakistani dishes from Wikimedia Commons. About half the dishes have a photo now. The other half have none, because a wrong photo misleads and no photo doesn't."*

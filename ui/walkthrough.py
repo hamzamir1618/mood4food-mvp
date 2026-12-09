@@ -81,11 +81,20 @@ def _from_trace(trace: list[dict], counts: dict) -> list[str]:
         kind, count, asked = step.get("step"), step.get("count") or 0, step.get("asked") or ""
         relaxed = step.get("relaxed")
         if kind == "query" and asked:
-            if count:
+            drinks = step.get("drinks") or 0
+            if count and drinks:
+                out.append(
+                    f"You named a drink, so I looked at the drinks too: "
+                    f"{_n(count, 'dish or drink', 'dishes and drinks')} match “{_pretty(asked)}”."
+                )
+            elif count:
                 out.append(f"{_n(count, 'dish', 'dishes')} of those match “{_pretty(asked)}”.")
             else:
                 out.append(f"None of those is “{_pretty(asked)}”.")
             said.add(asked)
+            matched = count
+        elif kind == "drink_kind":
+            out.append(f"So I looked at every {asked} instead: {_n(count, 'drink')}.")
             matched = count
         elif kind == "category":
             lead = "That's too few to choose between, so" if matched else "So"

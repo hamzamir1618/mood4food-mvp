@@ -32,6 +32,12 @@ The handoff dataset's value for **pulao** is recorded only as "Standard referenc
 - **What we use:** stock photographs, hotlinked from images.unsplash.com, shown as placeholders when a dish has no photo of its own (`tier_1/symbolic_anchoring.py`). The app labels each one "Representative image".
 - **Licence:** the [Unsplash License](https://unsplash.com/license), which allows free use without attribution.
 
+## Wikimedia Commons
+
+- **What we use:** 25 photographs of dishes Unsplash lacks (chicken tikka, naan, chai, daal, haleem, mantu, kunafa and others), hotlinked from upload.wikimedia.org and shown labelled "Representative image". Each is the photo a Wikipedia article uses to illustrate the dish. `tier_1/photo_credits.py` lists every one with its author, licence and file page.
+- **Licences:** CC BY 2.0/4.0, CC BY-SA 2.0/3.0/4.0, CC0, or public domain, per photo. The app uses the photos unmodified (the browser only scales and crops them to fit).
+- **What it asks of us:** for CC BY and CC BY-SA, credit the author, name the licence and link to the source. The app shows "Photo: <author>, <licence>, via Wikimedia Commons" under each one, linked to its file page, on the pick, order and taste-start screens.
+
 ## Open-Meteo
 
 - **What we use:** the current temperature in Islamabad, fetched at most every 30 minutes, for the "context" term of the decision core (`tier_2/context.py`). A hot day favours lighter dishes and a cold one soups and curries.

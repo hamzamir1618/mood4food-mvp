@@ -21,6 +21,7 @@ from accounts import store, taste_start
 from accounts.deps import current_user_id
 from accounts.models import TasteModel
 from tier_1.contracts.session_store import load_contract, save_contract
+from tier_1.photo_credits import photo_credit
 from tier_1.symbolic_anchoring import representative_image
 
 log = logging.getLogger(__name__)
@@ -35,6 +36,7 @@ class Picks(BaseModel):
 
 def _card(dish: dict) -> dict:
     """A dish to tap: what it is and where it's from. Never its flavour, which is the question."""
+    image = representative_image(dish["name"], dish.get("category") or "")
     return {
         "dish_id": dish["dish_id"],
         "name": dish["name"],
@@ -43,8 +45,9 @@ def _card(dish: dict) -> dict:
         "category": dish.get("category"),
         # No dish in the collection has a photograph of its own, so this is the stock image of
         # the kind of dish, and the card says so — the same rule the Pick screen follows.
-        "image_url": representative_image(dish["name"], dish.get("category") or ""),
+        "image_url": image,
         "is_rep_image": True,
+        "image_credit": photo_credit(image),
     }
 
 

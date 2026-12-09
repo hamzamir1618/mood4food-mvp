@@ -157,7 +157,7 @@ PLAIN = {
         "afghan": "Afghan",
         "pizza": "Pizza",
         "sandwich": "Sandwiches and wraps",
-        "beverages": "Drinks (never picked)",
+        "beverages": "Drinks (picked only when asked for by name)",
         "add_ons": "Sides (never picked)",
         "other": "Couldn't tell",
     },

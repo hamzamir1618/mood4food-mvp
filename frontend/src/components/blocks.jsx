@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import PhotoCredit from './PhotoCredit.jsx';
 import Glyph from './icons.jsx';
 import Runners from './Runners.jsx';
 import Weights from './Weights.jsx';
@@ -88,6 +89,7 @@ function Photo({ ctx }) {
         />
       </div>
       {ctx.dish.is_rep_image && <div className="lab lab-sm muted pt-8">Representative image</div>}
+      <PhotoCredit credit={ctx.dish.image_credit} />
     </div>
   );
 }
