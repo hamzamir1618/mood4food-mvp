@@ -398,7 +398,7 @@ def relaxation_sentence(relaxations: list[dict], said: str = "") -> str:
     elif asked:
         gave_up = f"I couldn't find {asked} on the menus I hold, so this is the closest I have."
     elif mood:
-        word = MOOD_WORDS.get(mood, mood)
+        word = " and ".join(MOOD_WORDS.get(m, m) for m in mood.split("+"))  # "sweet+spice"
         gave_up = f"Nothing here is properly {word}, so this is the closest I have."
     else:
         gave_up = ""
@@ -1033,6 +1033,27 @@ def get_dominant_mood(mood_vector: dict) -> str | None:
     return ranked[0][1]
 
 
+def led_flavours(mood_vector: dict) -> list[str]:
+    """
+    The flavours a request asks for outright: the one that leads (get_dominant_mood), or the
+    two when both are strong and neither leads. "I would like something hot and sweet" was
+    read as sweet 1.0 and spice 0.8; the menus' sweet chilli and honey chilli dishes are what
+    it means, and neither flavour alone finds them. Three or more strong flavours are too
+    vague to rule anything out, and all count in the score instead.
+    """
+    lead = get_dominant_mood(mood_vector)
+    if lead:
+        return [lead]
+    strong = [
+        k
+        for v, k in sorted(
+            ((float(v or 0), k) for k, v in (mood_vector or {}).items()), reverse=True
+        )
+        if v >= MOOD_LEADS
+    ]
+    return strong if len(strong) == 2 else []
+
+
 def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
     """Executes the symbolic grounding pipeline.
 
@@ -1180,7 +1201,29 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
 
     # Second constraint: Minimum Relevance Filter for Dominant Moods
     mood_vector = intent.get("mood_vector", {})
-    dominant_mood = get_dominant_mood(mood_vector)
+    flavours = led_flavours(mood_vector)
+    dominant_mood = flavours[0] if len(flavours) == 1 else None
+    if len(flavours) == 2 and candidates:
+        # Both at once: "hot and sweet" is sweet chilli, not a cake and not a karahi
+        both = [
+            c for c in candidates if all(c["taste_profile"].get(f, 0.0) >= 0.4 for f in flavours)
+        ]
+        asked = "+".join(flavours)
+        if len(both) >= 3:
+            candidates = both
+            trace.append({"step": "taste", "asked": asked, "count": len(both)})
+        else:
+            # Too few are both: the stronger one decides, as if it had led
+            trace.append({"step": "taste", "asked": asked, "relaxed": True, "count": len(both)})
+            relaxations.append(
+                {
+                    "constraint": f"minimum_relevance_{asked}",
+                    "old_value": 0.4,
+                    "new_value": 0.0,
+                    "reason": "few_candidates_found",
+                }
+            )
+            dominant_mood = flavours[0]
     if dominant_mood and candidates:
         min_relevance = 0.4
         filtered_candidates = [
