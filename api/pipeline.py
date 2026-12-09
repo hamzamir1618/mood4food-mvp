@@ -117,6 +117,7 @@ def read_request(
         if cuisine:
             intent["preferred_category"] = intent["preferred_category_raw_phrase"] = cuisine
             log.info("the words name the cuisine '%s'", cuisine)
+    _cuisines(said, intent)
     location = _place(said, intent, location)
     # Two things asked for that pull apart ("not spicy but hot"): each is said, with the side kept
     tensions = query_words.opposites(said)
@@ -128,6 +129,38 @@ def read_request(
         log.info("the request pulls two ways: %s", [t["id"] for t in tensions])
     intent["surprise"] = query_words.wants_surprise(said)
     return intent, location
+
+
+def _cuisines(said: str, intent: dict) -> None:
+    """
+    "Desi and sweet": the menus file every dessert as café food, so the search looks among the
+    desserts for desi sweets by name (tier_1/symbolic_anchoring.DESI_SWEETS). A cuisine the
+    words name that the search can't also use ("fast food" beside it) is recorded, to be said.
+    """
+    from tier_1 import query_words
+    from tier_1.symbolic_anchoring import CATEGORIES
+
+    named = query_words.cuisines_named(said)
+    if not named:
+        return
+    mood = intent.get("mood_vector") or {}
+    sweet = query_words.wants_sweet(said) or float(mood.get("sweet") or 0) >= 0.7
+    used = set()
+    if "desi_traditional" in named and sweet:
+        intent["preferred_category"] = intent["preferred_category_raw_phrase"] = "cafe_bakery"
+        intent["sweets_of"] = "desi"
+        used |= {"desi_traditional", "cafe_bakery"}
+        log.info("desi and sweet: looking for desi sweets among the desserts")
+    category = str(intent.get("preferred_category") or "").strip().lower().replace(" ", "_")
+    if category == "dessert":
+        category = "cafe_bakery"
+    if category not in CATEGORIES:
+        return  # "desi biryani": the dish is the ask, and the cuisine goes with it
+    used.add(category)
+    unused = [c for c in named if c not in used]
+    if unused:
+        intent["cuisines_unused"] = unused
+        log.info("cuisines named but not searched: %s", unused)
 
 
 def _place(said: str, intent: dict, location: dict | None) -> dict | None:

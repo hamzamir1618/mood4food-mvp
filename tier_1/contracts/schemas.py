@@ -38,6 +38,10 @@ class GroundedIntent(BaseModel):
     place: Optional[Dict[str, Any]] = None
     # "Surprise me": nothing asked, so the pick is drawn from the top few (consensus_manager.py)
     surprise: bool = False
+    # "Desi and sweet": desserts are café food on the menus, so desi sweets are found by name
+    sweets_of: Optional[str] = None
+    # Cuisines the words named that the search couldn't use ("fast food" beside "desi sweet")
+    cuisines_unused: List[str] = Field(default_factory=list)
 
 
 class Candidate(BaseModel):

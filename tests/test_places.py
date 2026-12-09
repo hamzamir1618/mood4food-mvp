@@ -69,3 +69,48 @@ def test_the_walkthrough_says_where_it_measured_from(monkeypatch, text):
     intent, _ = _read(monkeypatch, text)
     said = [s["text"] for s in steps({"source_intent": intent}, None, {})]
     assert any(intent["place"]["name"] in s for s in said), said
+
+
+def test_fast_food_is_a_kind_of_food_not_a_request_for_speed():
+    from tier_1 import query_words
+
+    assert query_words.unsupported("desi and fast food") == []
+    assert query_words.unsupported("something fast") == ["know how long a dish takes to make"]
+
+
+def test_desi_and_sweet_looks_for_desi_sweets_and_says_what_it_set_aside(monkeypatch):
+    intent, _ = _read(
+        monkeypatch,
+        "give me smth desi and fast food and sweet",
+        {"preferred_category": "dessert", "mood_vector": {"sweet": 0.9}},
+    )
+    assert intent["sweets_of"] == "desi" and intent["preferred_category"] == "cafe_bakery"
+    assert intent["cuisines_unused"] == ["fast_food"]
+    said = relaxation_sentence([], "", intent)
+    assert "You also named fast food" in said and "desi sweets" in said
+
+
+def test_a_cuisine_that_goes_with_the_dish_is_not_called_unused(monkeypatch):
+    intent, _ = _read(monkeypatch, "desi biryani", {"preferred_category": "biryani"})
+    assert not intent.get("cuisines_unused") and not intent.get("sweets_of")
+
+
+def test_in_the_real_graph_desi_and_sweet_finds_desi_sweets():
+    try:
+        from accounts.store import get_driver
+
+        get_driver().verify_connectivity()
+    except Exception:
+        pytest.skip("Neo4j isn't running")
+    from tier_1.symbolic_anchoring import DESI_SWEETS, run_anchoring_pipeline
+
+    found = run_anchoring_pipeline(
+        {
+            "raw_input": "desi and sweet",
+            "preferred_category": "cafe_bakery",
+            "sweets_of": "desi",
+            "mood_vector": {"sweet": 0.9},
+        }
+    )
+    names = [c["name"] for c in found["safe_candidates"]]
+    assert len(names) >= 3 and all(DESI_SWEETS.search(n) for n in names), names

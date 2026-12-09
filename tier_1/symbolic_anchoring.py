@@ -244,6 +244,12 @@ DISH_NAMES = {
     "cheesecake": ("cheesecake", "cheese cake"),
     "brownie": ("brownie",),
 }
+# Desi sweets, by the names menus give them (tier_1/symbolic_anchoring, "desi and sweet")
+DESI_SWEETS = re.compile(
+    r"\b(gulab|kheer|jalebi|halwa|firni|ras ?malai|kulfi|gajj?ar|shahi tukda|zarda|barfi|"
+    r"rabri|sheer|falooda|mithai|ladd?oo|laddu|kalakand|patisa|gulab jaman)\b",
+    re.I,
+)
 # "anything but pizza", "no more burgers", "don't want biryani": the dish is not wanted. The
 # negations are the shared list (tier_1/query_words.py), plus a bare "but".
 _NEGATED = rf"(?:\bbut|{query_words.NEGATION})\s+"
@@ -417,10 +423,32 @@ def relaxation_sentence(relaxations: list[dict], said: str = "", intent: dict | 
     return " ".join(s for s in (*clashes, cannot, gave_up, *_said_of(intent or {})) if s)
 
 
+def cuisines_unused_sentence(intent: dict) -> str:
+    """ "You also named fast food, ..." for cuisines the search couldn't also use."""
+    from tier_1.asks import CUISINE_WORDS
+
+    unused = [
+        CUISINE_WORDS.get(c, c.replace("_", " ")) for c in intent.get("cuisines_unused") or []
+    ]
+    if not unused:
+        return ""
+    names = unused[0] if len(unused) == 1 else f"{', '.join(unused[:-1])} and {unused[-1]}"
+    went = "desi sweets" if intent.get("sweets_of") == "desi" else "the first kind you named"
+    category = str(intent.get("preferred_category") or "")
+    if not intent.get("sweets_of") and category:
+        went = CUISINE_WORDS.get(category, category.replace("_", " "))
+    return (
+        f"You also named {names}, but I look for one kind of food at a time, so I went with {went}."
+    )
+
+
 def _said_of(intent: dict) -> list[str]:
     """What the request is owed about itself: a place the menus don't cover, and two asks that
     pull against each other (api/pipeline.read_request records both)."""
     out = [t["said"] for t in intent.get("tensions") or [] if t.get("said")]
+    unused = cuisines_unused_sentence(intent)
+    if unused:
+        out.append(unused)
     place = intent.get("place") or {}
     if place.get("kind") == "city":
         out.append(
@@ -1322,6 +1350,16 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
             )
             candidates = filtered_candidates
             trace.append({"step": "taste", "asked": dominant_mood, "count": len(candidates)})
+
+    # "Desi and sweet": the desserts are all café food on the menus, gulab jamun as much as
+    # cheesecake, and the cakes are rated sweeter. The desi sweets are found by name.
+    if intent.get("sweets_of") == "desi" and candidates:
+        kept = [c for c in candidates if DESI_SWEETS.search(c.get("name") or "")]
+        too_few = len(kept) < 3
+        if not too_few:
+            log.info("desi sweets: the candidates went from %d to %d", len(candidates), len(kept))
+            candidates = kept
+        trace.append({"step": "desi_sweets", "relaxed": too_few, "count": len(kept)})
 
     # A flavour the request doesn't want ("not sweet", "not too spicy"): the dishes that have it
     # are left out, when enough are left without them. Before, "not sweet" only failed to crave
