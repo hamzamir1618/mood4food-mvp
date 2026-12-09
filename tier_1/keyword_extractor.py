@@ -162,7 +162,7 @@ class KeywordExtractorImpl(IntentExtractor):
         # the exclusion scope runs on through lists, and "no chicken, something spicy" is spicy.
         mood_profile = TasteProfile()
         for keyword, profile in mood_map.items():
-            said = re.search(rf"\b{keyword}\b", text_lower)
+            said = re.search(rf"\b{keyword}\b", query_words.HOT_WEATHER.sub(" ", text_lower))
             negated = re.search(rf"(?:{query_words.NEGATION}|\bless)\s+{keyword}\b", text_lower)
             if said and not negated:
                 mood_profile = profile

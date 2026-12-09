@@ -37,6 +37,7 @@ class Candidate(BaseModel):
     taste_profile: TasteProfile = Field(default_factory=TasteProfile)
     image_url: str = ""
     is_rep_image: bool = False
+    image_credit: Optional[dict] = None  # {text, url} for a photo whose licence asks for credit
     human_tags: List[str] = Field(default_factory=list)
     # Provenance the decision core weighs (tier_2/scoring.py). Candidates pass through
     # the session store as this model, so a field missing here never reaches scoring.
@@ -74,6 +75,7 @@ class Candidate(BaseModel):
     u_budget: Optional[float] = None
     u_taste: Optional[float] = None
     u_context: Optional[float] = None
+    u_semantic: Optional[float] = None  # None when rules read the whole request
     u_distance: Optional[float] = None  # None without a location or coordinates
     u_total: float = 0.0
     confidence: Dict[str, float] = Field(default_factory=dict)

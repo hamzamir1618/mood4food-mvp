@@ -1,0 +1,19 @@
+{
+ "run_id": "20261205-142906-dev-B0",
+ "config": "B0",
+ "env": {
+  "INTENT_EXTRACTOR": "keyword",
+  "SEMANTIC_SEARCH": "0"
+ },
+ "split": "dev",
+ "at": "2026-12-05T09:36:10.454722+00:00",
+ "commit": "991fd40334f09ebe8b4df79bdebca13815ec1417",
+ "dirty": false,
+ "queries_sha256": "46aa0ba606d68c5f0df6463363a715ab48b98b4ec6cfa94ea4607ebc3eb5b114",
+ "dataset_sha256": "9bd9609fa3ead13302d2884147c56cfc7951fc40525322d67548a94fa86b807a",
+ "embeddings_sha256": "1737e937c105b9720683667e2146f713da38099c946a03ef9c829d93d58111c0",
+ "groq_model": null,
+ "python": "3.13.5",
+ "fallbacks": [],
+ "degraded": false
+}

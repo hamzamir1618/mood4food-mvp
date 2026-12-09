@@ -36,6 +36,7 @@ DATA_DIR = ROOT / "data"
 CACHE_DIR = DATA_DIR / "cache"
 CATEGORY_CACHE = CACHE_DIR / "category_llm.json"
 DATASET_CSV = DATA_DIR / "dishes_v2.csv"
+DISH_EMBEDDINGS = DATA_DIR / "dish_embeddings.npz"
 BUILD_REPORT = DATA_DIR / "build_report.md"
 
 # USDA FoodData Central SR Legacy CSV, downloaded into data/ (public domain, CC0):

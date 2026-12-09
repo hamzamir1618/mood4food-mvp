@@ -138,6 +138,8 @@ AMDR = {"protein": (0.10, 0.35), "carbs": (0.45, 0.65), "fat": (0.20, 0.35)}
 
 CONTEXT_WEIGHT = 0.1  # the clock, the weather, the usual expectation of a meal
 CONTEXT_WEIGHT_EXPLICIT = 0.3  # the query itself names the meal: "lunch", "dinner"...
+SEMANTIC_WEIGHT = 0.25  # dense contextual similarity (MiniLM-L6-v2) between query and dish
+SEMANTIC_CONFIDENCE = 0.85  # automated semantic match, honest uncertainty (< 1.0)
 DISTANCE_WEIGHT = 0.15  # alongside health, budget and taste, which sum to 1. Kept small
 # deliberately: api/location.py already drops restaurants over 10 km when closer ones match,
 # so this only separates the ones that survived, and a bigger share would mute the sliders.
@@ -204,6 +206,9 @@ class Preferences:
     importance: dict[str, float] = field(default_factory=lambda: {d: 1.0 for d in TASTE_DIMS})
     learned_from: int = 0  # approvals the taste and importance were learned from
     peers: dict[str, int] = field(default_factory=dict)  # dish_uid -> similar users approving
+    query_text: str = ""  # the request to match by meaning; "" when rules read all of it
+    semantic_scores: dict[str, float] = field(default_factory=dict)  # dish_uid -> raw cosine
+    situations: dict[str, float] = field(default_factory=dict)  # facet asked for -> raw cosine
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -585,6 +590,35 @@ def distance_term(dish: dict) -> Term:
     )
 
 
+def semantic_term(dish: dict, prefs: Preferences) -> Term:
+    """
+    How close the dish's description (cuisine, ingredients, flavour, nutrition band, occasion)
+    is in meaning to the request, by MiniLM-L6-v2 embeddings. Sits out when there are no scores:
+    the request was read in full by rules, or the model can't be reached. The reason names the
+    part of the description that is closest, which a rule put there from the dish's own data.
+    """
+    uid = str(dish.get("dish_id") or "")
+    raw_sim = prefs.semantic_scores.get(uid)
+    if raw_sim is None:
+        return Term(0.0, 0.0, "", False)
+    from tier_2.semantic_index import FACETS, calibrate_similarity, dish_facets
+
+    utility = calibrate_similarity(float(raw_sim))
+    if utility < 0.4:
+        return Term(utility, SEMANTIC_CONFIDENCE, "Only loosely like what you described.")
+    suits = [f for f in dish_facets(dish) if f in prefs.situations]
+    if suits:
+        part = FACETS[max(suits, key=prefs.situations.get)][1]
+        sentence = f"Like what you described: {part}."
+        phrase = f"is like what you described: {part}"
+    else:
+        sentence = "Taken as a whole, its description is close to what you said."
+        phrase = "is close in meaning to what you said"
+    if utility < SUMMARY_GOOD:
+        phrase = ""
+    return Term(utility, SEMANTIC_CONFIDENCE, sentence, phrase=phrase)
+
+
 def novelty(dish: dict, prefs: Preferences) -> tuple[float, str]:
     uid = dish.get("dish_id")
     recent = [e for e in prefs.history if e.get("dish_uid") == uid and e.get("days_ago", 99) <= 7]
@@ -647,6 +681,7 @@ def score_dish(dish: dict, prefs: Preferences) -> dict:
         "budget": budget_term(dish, prefs),
         "taste": taste_term(dish, prefs),
         "context": context_term(dish, prefs),
+        "semantic": semantic_term(dish, prefs),
         "distance": distance_term(dish),
     }
     weights = {
@@ -656,6 +691,7 @@ def score_dish(dish: dict, prefs: Preferences) -> dict:
         "context": (
             CONTEXT_WEIGHT_EXPLICIT if prefs.meal or prefs.wants_filling else CONTEXT_WEIGHT
         ),
+        "semantic": SEMANTIC_WEIGHT,
         "distance": DISTANCE_WEIGHT,
     }
     # Each term counts in proportion to its confidence; the rest of its weight counts
@@ -707,6 +743,7 @@ def score_dish(dish: dict, prefs: Preferences) -> dict:
         "category": dish.get("category", ""),
         "image_url": dish.get("image_url", ""),
         "is_rep_image": dish.get("is_rep_image", False),
+        "image_credit": dish.get("image_credit"),
         "human_tags": dish.get("human_tags", []),
         "taste_profile": dish.get("taste_profile", {}),
         "ingredients": dish.get("ingredients", []),
@@ -735,6 +772,7 @@ def score_dish(dish: dict, prefs: Preferences) -> dict:
         "u_budget": _utility(terms["budget"]),
         "u_taste": _utility(terms["taste"]),
         "u_context": _utility(terms["context"]),
+        "u_semantic": _utility(terms["semantic"]),
         "u_distance": _utility(terms["distance"]),
         "u_total": round(total, 6),
         "confidence": {k: round(t.confidence, 3) for k, t in live.items()},
@@ -771,7 +809,17 @@ def _tie_break(s: dict) -> tuple:
 
 def rank(candidates: list[dict], prefs: Preferences) -> list[dict]:
     """Scores every candidate; best first, ties broken by the other terms then by name."""
-    prefs = replace(prefs, price_pool=sorted(_cost(c, prefs.party_size)[1] for c in candidates))
+    semantic_scores = prefs.semantic_scores
+    if prefs.query_text and not semantic_scores and candidates:
+        from tier_2.semantic_index import score_query_candidates, situations
+
+        semantic_scores = score_query_candidates(prefs.query_text, candidates)
+        prefs = replace(prefs, situations=situations(prefs.query_text))
+    prefs = replace(
+        prefs,
+        price_pool=sorted(_cost(c, prefs.party_size)[1] for c in candidates),
+        semantic_scores=semantic_scores,
+    )
     scored = [score_dish(c, prefs) for c in candidates]
     return sorted(scored, key=_tie_break)
 
@@ -797,7 +845,7 @@ def traces(ranked: list[dict], prefs: Preferences, top: int = 5) -> list[str]:
                 f"    - {agent.capitalize()} Agent: {reason} "
                 f"(raw: {raw}, confidence: {confidence:.2f})"
             )
-        for extra in ("context", "distance", "coverage", "novelty", "peers"):
+        for extra in ("context", "semantic", "distance", "coverage", "novelty", "peers"):
             if s["reasons"].get(extra):
                 lines.append(f"    - {extra.capitalize()}: {s['reasons'][extra]}")
         lines.append(f"    => Final U_total: {s['u_total']:.4f}")
@@ -816,6 +864,8 @@ def build_preferences(
     Preferences from the parsed query, the session's scoring context (persona, goal,
     learned taste, history, time and weather) and, from the sliders, explicit weights.
     """
+    from tier_1.context_search import meaning  # it reads this module's word patterns
+
     context = context or {}
     persona_chosen = persona is not None  # a persona picked for this ranking overrides learning
     persona = persona or context.get("persona") or DEFAULT_PERSONA
@@ -885,4 +935,5 @@ def build_preferences(
         hour=context.get("hour"),
         temperature_c=context.get("temperature_c"),
         persona=persona,
+        query_text=meaning(str(intent.get("raw_input") or "")),
     )

@@ -130,11 +130,12 @@ def offered(fresh: bool = False) -> list[dict]:
         from accounts.store import get_driver
         from tier_1.symbolic_anchoring import representative_image
 
+        def looks(d):
+            return representative_image(d["name"], d.get("category") or "")
+
         records, _, _ = get_driver().execute_query(OFFER_CYPHER)
-        dishes = spread_out(
-            [dict(r) for r in records],
-            looks=lambda d: representative_image(d["name"], d.get("category") or ""),
-        )
+        # The cards are photographs, so only a dish with an honest one is asked about.
+        dishes = spread_out([dict(r) for r in records if looks(dict(r))], looks=looks)
     except Exception as exc:
         log.error("the taste starter could not be built: %s", exc)
         return []

@@ -12,6 +12,10 @@ data (the ingredient vocabulary, the dish names the app knows, every dish name o
 a refusal can always say why, and a word that should have counted can be added and tested. A
 misspelling close to a known word counts too ("chiken", "biriyani"), measured by edit similarity.
 
+Only a request with no such word is judged by meaning: a situation people eat in ("it is freezing
+outside", "I had a terrible day") goes through when it is closer to SITUATIONS than to ELSEWHERE.
+Without the embedding model the lexicon decides alone.
+
 Three answers besides "yes": nothing in it but symbols or numbers; a greeting; and writing in a
 script the app can't read yet (Urdu and Arabic script — Roman Urdu is read).
 """
@@ -73,6 +77,34 @@ NOT_EVIDENCE = frozenset(
     platter combo plate box bowl piece pieces pcs serving mini jumbo
     """.split()
 )
+# What a request with no food word is compared with: when people ask what to eat, and what else
+# they ask about.
+SITUATIONS = (
+    "what to eat when the weather is cold or hot outside",
+    "it is raining or pouring outside",
+    "I had a bad day and need comfort",
+    "I feel sick or unwell",
+    "celebrating good news with friends or family",
+    "a date or a special evening",
+    "I am tired after work or studying",
+    "I am hungry and don't know what to eat",
+    "feeding children or guests at home",
+    "after the gym or a match",
+    "a picnic, a party or watching a game",
+)
+ELSEWHERE = (
+    "a fact about a country, history or politics",
+    "repairing a car, computer or phone",
+    "writing a poem, essay or code",
+    "a mathematics or science question",
+    "news, sports scores or the stock market",
+    "legal, medical or financial advice",
+    "travel, flights or directions",
+    "asking the time or the date",
+    "a random string of letters",
+)
+SITUATION_MIN = 0.25  # how close to a situation a request must be
+SITUATION_LEAD = 0.05  # and how much closer than to anything else
 SCRIPT = re.compile(r"[؀-ۿݐ-ݿ]")  # Arabic and Urdu
 WORD = re.compile(r"[a-zà-ÿ]+(?:'[a-z]+)?", re.I)
 SECTOR = re.compile(r"\b[a-i]-?\d{1,2}\b", re.I)  # "F-7": a place to eat in
@@ -91,6 +123,7 @@ def _known_words() -> frozenset[str]:
     """Every word the app knows as food, without the database."""
     from pipeline.ingredients import ALLERGEN_TAGS, SPELLING_TO_NAMES
     from tier_1.asks import FAMILIES
+    from tier_1.context_search import ROMAN_URDU
     from tier_1.symbolic_anchoring import CATEGORIES, DISH_NAMES, FOOD_GROUPS
 
     phrases = [
@@ -100,6 +133,7 @@ def _known_words() -> frozenset[str]:
         *(s for spellings in DISH_NAMES.values() for s in spellings),
         *(w for members, words in FAMILIES.values() for w in (*members, *words)),
         *(c.replace("_", " ") for c in CATEGORIES),
+        *(u for u in ROMAN_URDU if " " not in u),
     ]
     words = {w for p in phrases for w in WORD.findall(p.lower())}
     return frozenset((words | FOOD_WORDS) - NOT_EVIDENCE)
@@ -136,6 +170,30 @@ def _sounds_like(word: str, known: frozenset[str]) -> str | None:
     return close[0] if close else None
 
 
+@functools.cache
+def _anchors():
+    from tier_2.semantic_index import get_semantic_index
+
+    index = get_semantic_index()
+    return index.embed_texts(list(SITUATIONS)), index.embed_texts(list(ELSEWHERE))
+
+
+def _situation(said: str) -> bool:
+    """Whether a request with no food word describes a situation people eat in."""
+    from tier_2.semantic_index import get_semantic_index, is_enabled
+
+    if not is_enabled():
+        return False
+    try:
+        situations, elsewhere = _anchors()
+        vec = get_semantic_index().embed_texts([said])[0]
+    except Exception as exc:  # the lexicon still decides
+        log.warning("the request couldn't be judged by meaning: %s", exc)
+        return False
+    near = float((situations @ vec).max())
+    return near >= SITUATION_MIN and near - float((elsewhere @ vec).max()) >= SITUATION_LEAD
+
+
 def check(text: str) -> Verdict:
     """Whether a request is about food, and if not, what to say."""
     said = (text or "").strip()
@@ -151,12 +209,20 @@ def check(text: str) -> Verdict:
         heard = [f"{w} (as {m})" for w in words if (m := _sounds_like(w, known))]
     if not heard and SECTOR.search(said):
         heard = SECTOR.findall(said)
+    if not heard:
+        # "What's popular here?", "do you deliver?": a question about food the app can't answer,
+        # which it says honestly further on, rather than calling it not about food at all.
+        from tier_1.query_words import unsupported
+
+        heard = unsupported(said)
     if heard:
         return Verdict(True, "food", heard)
     if any(w in GREETINGS for w in words) and all(
         w in GREETINGS or w in NOT_EVIDENCE for w in words
     ):
         return Verdict(False, "greeting", reply=GREETING_REPLY)
+    if _situation(said):
+        return Verdict(True, "food", ["the situation it describes"])
     quoted = said if len(said) <= 60 else said[:57] + "…"
     return Verdict(
         False,

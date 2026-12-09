@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import PhotoCredit from './PhotoCredit.jsx';
 import Glyph from './icons.jsx';
 import Runners from './Runners.jsx';
 import Weights from './Weights.jsx';
@@ -14,7 +15,13 @@ import { allergenLine, placeLine, rupees, serves } from '../utils.js';
  * server add one before the frontend can draw it.
  */
 
-const REASON_KEYS = { Taste: 'taste', Budget: 'budget', Health: 'health', Distance: 'distance' };
+const REASON_KEYS = {
+  Taste: 'taste',
+  Budget: 'budget',
+  Health: 'health',
+  Context: 'semantic',
+  Distance: 'distance',
+};
 
 function Match({ ctx }) {
   return (
@@ -82,6 +89,7 @@ function Photo({ ctx }) {
         />
       </div>
       {ctx.dish.is_rep_image && <div className="lab lab-sm muted pt-8">Representative image</div>}
+      <PhotoCredit credit={ctx.dish.image_credit} />
     </div>
   );
 }

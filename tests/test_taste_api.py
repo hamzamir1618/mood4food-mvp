@@ -14,9 +14,9 @@ from accounts.models import TASTE_DIMS
 
 FLAVOURS = {
     "brownie": {"sweet": 0.9, "bitter": 0.6},
-    "spicy beef": {"umami": 0.8, "spice": 0.8},
-    "lemon rice": {"sour": 0.8},
-    "sweet sour beef": {"sweet": 0.8, "umami": 0.8},
+    "beef karahi": {"umami": 0.8, "spice": 0.8},
+    "lemon steamed rice": {"sour": 0.8},
+    "sweet and sour beef": {"sweet": 0.8, "umami": 0.8},
     "burger": {"salty": 0.5, "umami": 0.7},
     "masala": {"spice": 0.6},
 }
@@ -67,7 +67,7 @@ def test_one_tap_is_not_enough_to_read_a_taste_from(client):
 
 
 def test_the_taps_are_read_back_in_words_and_kept_for_the_session(client):
-    reply = client.post("/taste/start", json={"dish_ids": ["spicy-beef", "masala"]})
+    reply = client.post("/taste/start", json={"dish_ids": ["beef-karahi", "masala"]})
     assert reply.status_code == 200
     body = reply.json()
     assert "spicy" in body["said"]

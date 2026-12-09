@@ -70,3 +70,6 @@ data_review/
 
 # ── Saved design canvases (they bundle the design editor; rebuild them from the .dc.html sources) ──
 design/**/mood4food-*.html
+
+# The app's own logs from evaluation runs
+eval/runs/*/app.log

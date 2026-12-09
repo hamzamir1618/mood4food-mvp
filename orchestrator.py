@@ -94,6 +94,14 @@ async def startup_event():
             "index stays empty until the next restart."
         )
 
+    # The embedding model and the dish vectors, off the request path: the first search would
+    # otherwise wait for them. In a thread, so the health check never does.
+    import threading
+
+    from tier_2 import semantic_index
+
+    threading.Thread(target=semantic_index.warm, daemon=True).start()
+
     provider = os.environ.get("RESTAURANT_PROVIDER", "neo4j").upper()
     log.info(f"STARTUP: Active restaurant data source is: {provider}")
 
@@ -139,6 +147,9 @@ app.add_middleware(SessionMiddleware, secret_key=settings.SESSION_SECRET)
 frontend_origins = [
     origin.strip() for origin in settings.FRONTEND_ORIGIN.split(",") if origin.strip()
 ]
+for _mobile_origin in ("https://localhost", "http://localhost", "capacitor://localhost"):
+    if _mobile_origin not in frontend_origins:
+        frontend_origins.append(_mobile_origin)
 
 app.add_middleware(
     CORSMiddleware,

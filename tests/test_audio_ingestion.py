@@ -1,6 +1,10 @@
 import os
 
+import pytest
+
 from tier_1.audio_ingestion import transcribe
+
+pytestmark = pytest.mark.slow  # loads the speech model
 
 
 def test_transcribe_audio():

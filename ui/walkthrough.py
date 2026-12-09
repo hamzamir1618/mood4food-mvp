@@ -68,9 +68,37 @@ def _read(intent: dict, asks: list[asking.Ask]) -> str:
         word = asking.TASTE_WORDS.get(dim, dim)
         parts.append(f"not {'very ' if limit >= query_words.AVOID_VERY else ''}{word}")
     parts += rules_words(intent)
+    weighed = _weighed_flavours(intent, asks)
+    if weighed:
+        words = _join([asking.TASTE_WORDS.get(dim, dim) for dim in weighed])
+        one = len(weighed) == 1
+        verb, rule = ("counts", "doesn't") if one else ("count", "don't")
+        if not parts:
+            return (
+                f"I read that as: {words}, which {verb} towards the score "
+                f"but {rule} rule dishes out."
+            )
+        return (
+            f"I read that as: {_join(parts)}. {words[0].upper()}{words[1:]} {verb} towards the "
+            f"score too, but {rule} rule dishes out."
+        )
     if not parts:
         return "I found no particular dish, price or flavour in that, so everything stayed open."
     return f"I read that as: {_join(parts)}."
+
+
+def _weighed_flavours(intent: dict, asks: list[asking.Ask]) -> list[str]:
+    """Flavours the request names that don't lead it ("hot" in "hot and sweet"), strongest first."""
+    from tier_1.symbolic_anchoring import MOOD_WEIGHED
+
+    led = {a.key for a in asks if a.kind == "taste"}
+    aside = set(intent.get("set_aside") or [])
+    mood = {k: float(v or 0) for k, v in (intent.get("mood_vector") or {}).items()}
+    return [
+        dim
+        for dim, v in sorted(mood.items(), key=lambda kv: -kv[1])
+        if v >= MOOD_WEIGHED and dim not in led and f"taste:{dim}" not in aside
+    ]
 
 
 def _from_trace(trace: list[dict], counts: dict) -> list[str]:
@@ -81,11 +109,20 @@ def _from_trace(trace: list[dict], counts: dict) -> list[str]:
         kind, count, asked = step.get("step"), step.get("count") or 0, step.get("asked") or ""
         relaxed = step.get("relaxed")
         if kind == "query" and asked:
-            if count:
+            drinks = step.get("drinks") or 0
+            if count and drinks:
+                out.append(
+                    f"You named a drink, so I looked at the drinks too: "
+                    f"{_n(count, 'dish or drink', 'dishes and drinks')} match “{_pretty(asked)}”."
+                )
+            elif count:
                 out.append(f"{_n(count, 'dish', 'dishes')} of those match “{_pretty(asked)}”.")
             else:
                 out.append(f"None of those is “{_pretty(asked)}”.")
             said.add(asked)
+            matched = count
+        elif kind == "drink_kind":
+            out.append(f"So I looked at every {asked} instead: {_n(count, 'drink')}.")
             matched = count
         elif kind == "category":
             lead = "That's too few to choose between, so" if matched else "So"
@@ -123,6 +160,11 @@ def _from_trace(trace: list[dict], counts: dict) -> list[str]:
                 out.append(f"{count:,} of them aren't {word}, so I kept those.")
         elif kind == "cooking":
             out.append(f"{count:,} of them are {asked}.")
+        elif kind == "meaning":
+            out.append(
+                f"No rule reads “{asked}”, so I compared your words with each dish's description "
+                f"and kept the {count:,} closest in meaning."
+            )
         elif kind == "closest":
             if count:
                 out.append(
@@ -164,6 +206,8 @@ def _scoring(blueprint: dict) -> str:
     line = f"I scored the {_n(count, 'dish', 'dishes')} left on {_join(parts)}"
     if u.get("u_distance") is not None:
         line += ", with distance counting a little"
+    if u.get("u_semantic") is not None:
+        line += ", and on how close each is in meaning to what you said"
     line += "."
     if u.get("u_taste") is None:
         line += " Taste sat out: I don't know your taste yet, and you didn't name a flavour."

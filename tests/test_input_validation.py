@@ -4,6 +4,8 @@ from neo4j import GraphDatabase
 
 from orchestrator import app
 
+pytestmark = pytest.mark.slow  # starts a throwaway Neo4j
+
 client = TestClient(app)
 
 

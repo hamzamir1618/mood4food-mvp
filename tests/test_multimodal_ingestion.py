@@ -1,5 +1,7 @@
 import os
 
+import pytest
+
 from tier_1.multi_modal_ingestion import run_ingestion_pipeline
 
 
@@ -16,6 +18,7 @@ def test_audio_input():
     assert len(result["raw_input"]) > 10
 
 
+@pytest.mark.slow  # loads the image model
 def test_image_input():
     image_path = os.path.join(
         os.path.dirname(__file__), "..", "uploads", "spicy_chicken_biryani.jpg"

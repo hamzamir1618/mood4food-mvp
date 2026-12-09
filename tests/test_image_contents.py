@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent
 NOT_SHIPPED = {
     "tests",
     "scripts",
+    "eval_harness",  # the evaluation, run from a checkout, never by the app
     "frontend",
     "docs",
     "design",

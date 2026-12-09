@@ -123,11 +123,40 @@ def to_record(row: dict) -> dict:
     }
 
 
+def vectors_for(rows: list[dict]) -> dict[str, bytes]:
+    """
+    Each dish's vector (pipeline/build_embeddings.py) as float16 bytes, where it was built from
+    the description the row has now. A vector of an older description is left out, not seeded.
+    """
+    if not paths.DISH_EMBEDDINGS.exists():
+        return {}
+    import numpy as np
+
+    from tier_2.semantic_index import document_hash
+
+    with np.load(paths.DISH_EMBEDDINGS, allow_pickle=False) as data:
+        if "hashes" not in data:
+            return {}
+        built = {
+            str(uid): (str(h), v.astype(np.float16).tobytes())
+            for uid, h, v in zip(data["dish_ids"], data["hashes"], data["vectors"])
+        }
+    return {
+        r["dish_uid"]: built[r["dish_uid"]][1]
+        for r in rows
+        if r["dish_uid"] in built and built[r["dish_uid"]][0] == document_hash(r)
+    }
+
+
 def seed(reset: bool) -> dict:
     if not paths.DATASET_CSV.exists():
         sys.exit(f"{paths.DATASET_CSV} not found. Build it first: python -m pipeline.build_dataset")
     with open(paths.DATASET_CSV, encoding="utf-8") as f:
-        records = [to_record(r) for r in csv.DictReader(f)]
+        rows = list(csv.DictReader(f))
+    records = [to_record(r) for r in rows]
+    vectors = vectors_for(rows)
+    for record in records:  # null clears a vector whose dish has changed
+        record["props"]["embedding"] = vectors.get(record["dish_uid"])
 
     driver = GraphDatabase.driver(
         settings.NEO4J_URI, auth=(settings.NEO4J_USER, settings.NEO4J_PASSWORD)
@@ -152,6 +181,7 @@ def seed(reset: bool) -> dict:
                 .single()
                 .data()
             )
+            counts["vectors"] = len(vectors)
             counts["restaurants"] = session.run(
                 "MATCH (r:Restaurant) RETURN count(r) AS c"
             ).single()["c"]
@@ -170,8 +200,11 @@ def main():
     print(
         f"Seeded {counts['dishes']} dishes across {counts['restaurants']} restaurants "
         f"({counts['quarantined']} quarantined, "
-        f"{counts['allergens_unknown']} with unknown allergens)."
+        f"{counts['allergens_unknown']} with unknown allergens), "
+        f"{counts['vectors']} with a search vector."
     )
+    if counts["vectors"] < counts["dishes"]:
+        print("Some dishes have no current vector: run python -m pipeline.build_embeddings first.")
 
 
 if __name__ == "__main__":

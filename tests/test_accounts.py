@@ -17,6 +17,8 @@ from accounts.constraints import apply_dietary_profile
 from accounts.models import TASTE_DIMS, DietaryProfile, Event, TasteModel
 from tier_1.contracts.schemas import GroundedIntent
 
+pytestmark = pytest.mark.slow  # starts a throwaway Neo4j
+
 PASSWORD = "a-long-test-password"
 
 

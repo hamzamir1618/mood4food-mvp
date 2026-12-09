@@ -5,6 +5,7 @@ context, Tier 1b hard constraints, Tier 2 ranking and Tier 3 fulfillment.
 """
 
 import logging
+import re
 
 from fastapi import HTTPException, Request
 
@@ -70,11 +71,31 @@ def read_request(
             set(intent.get("allergens_pruned") or []) | set(excluded)
         )
         log.info("the words exclude %s", excluded)
+    from tier_1.symbolic_anchoring import DRINK_NAMES, named_drink
+
+    # A drink the words name. The extractor reads "doodh patti" as tea, milk tea, or nothing,
+    # run to run; a reading the person didn't say, and that isn't one of the drink's names,
+    # gives way to the drink ("karahi and chai" keeps karahi, which they did say).
+    drink = named_drink(said)
+    if drink and set(DRINK_NAMES[drink]) & set(intent.get("allergens_pruned") or []):
+        drink = None  # "no chai" is kept as no tea
+    read_as = str(intent.get("preferred_category") or "").strip().lower()
+    # "mango lassi" read as "mango lassi" names the lassi too, so it stays
+    if drink and read_as and named_drink(read_as) not in DRINK_NAMES[drink]:
+        rest = re.sub(rf"(?<![a-z0-9]){re.escape(drink)}(?![a-z0-9])", " ", said.lower())
+        whole = f"{read_as} {drink}"
+        if re.search(rf"(?<![a-z0-9]){re.escape(whole)}(?![a-z0-9])", said.lower()):
+            # "mango lassi" read as just "mango": the drink is the whole phrase
+            log.info("the words name '%s', read as '%s'", whole, read_as)
+            intent["preferred_category"] = intent["preferred_category_raw_phrase"] = whole
+        elif not re.search(rf"(?<![a-z0-9]){re.escape(read_as)}(?![a-z0-9])", rest):
+            log.info("the words name '%s', read as '%s'", drink, read_as)
+            intent["preferred_category"] = ""
     if not intent.get("preferred_category"):
         from pipeline.ingredients import ALLERGEN_TAGS
         from tier_1.symbolic_anchoring import FOOD_GROUPS
 
-        wanted = query_words.wanted_food(said, ALLERGEN_TAGS, tuple(FOOD_GROUPS))
+        wanted = drink or query_words.wanted_food(said, ALLERGEN_TAGS, tuple(FOOD_GROUPS))
         if wanted:
             intent["preferred_category"] = wanted
             intent["preferred_category_raw_phrase"] = wanted
