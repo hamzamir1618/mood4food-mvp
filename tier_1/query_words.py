@@ -130,7 +130,10 @@ UNSUPPORTED = (
         "sort dishes by how popular they are",
     ),
     (
-        re.compile(r"\b(quick(ly)?|fast(est)?|in a hurry|asap|ready in|takes? long)\b", re.I),
+        # "Fast food" is a kind of food, not a request for speed
+        re.compile(
+            r"\b(quick(ly)?|fast(est)?(?![- ]?food)|in a hurry|asap|ready in|takes? long)\b", re.I
+        ),
         "know how long a dish takes to make",
     ),
     (
@@ -351,6 +354,21 @@ CUISINES = (
 def cuisine_named(text: str) -> str | None:
     said = text or ""
     return next((cat for pattern, cat in CUISINES if pattern.search(said)), None)
+
+
+def cuisines_named(text: str) -> list[str]:
+    """Every cuisine the words name, in the order of CUISINES."""
+    said = text or ""
+    return [cat for pattern, cat in CUISINES if pattern.search(said)]
+
+
+# Something sweet asked for in words. The menus file every dessert as café food, gulab jamun
+# and kheer too, so "desi and sweet" can't be found by category.
+SWEET_ASKED = re.compile(r"\b(sweet|sweets|dessert|desserts|mithai|meetha|meethi)\b", re.I)
+
+
+def wants_sweet(text: str) -> bool:
+    return bool(SWEET_ASKED.search(text or "")) and "sweet" not in avoided_tastes(text)
 
 
 # Two things asked for that pull against each other. Each is said plainly, with the side kept:

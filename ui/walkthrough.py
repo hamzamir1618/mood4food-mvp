@@ -69,6 +69,8 @@ def _read(intent: dict, asks: list[asking.Ask]) -> str:
         word = asking.TASTE_WORDS.get(dim, dim)
         parts.append(f"not {'very ' if limit >= query_words.AVOID_VERY else ''}{word}")
     parts += rules_words(intent)
+    if intent.get("sweets_of") == "desi":  # the café category is only how it's searched
+        parts = ["desi sweet" if p == asking.CUISINE_WORDS["cafe_bakery"] else p for p in parts]
     parts = list(dict.fromkeys(parts))  # "pizza" the cuisine and the dish is said once
     weighed = _weighed_flavours(intent, asks)
     if weighed:
@@ -172,6 +174,16 @@ def _from_trace(trace: list[dict], counts: dict) -> list[str]:
                 )
             else:
                 out.append(f"{count:,} of them aren't {word}, so I kept those.")
+        elif kind == "desi_sweets" and step.get("relaxed"):
+            out.append(
+                f"Only {count} of them {'is a desi sweet' if count == 1 else 'are desi sweets'}: "
+                "too few to choose between, so I kept them all."
+            )
+        elif kind == "desi_sweets":
+            out.append(
+                f"The menus list every dessert as café food, so I looked for desi sweets by "
+                f"name: {count:,} of them."
+            )
         elif kind == "cooking":
             out.append(f"{count:,} of them are {asked}.")
         elif kind == "meaning":
@@ -256,6 +268,9 @@ def steps(evaluation: dict, conversation, blueprint: dict) -> list[dict]:
         )
     for tension in intent.get("tensions") or []:
         say("tension", tension.get("said") or "")
+    from tier_1.symbolic_anchoring import cuisines_unused_sentence
+
+    say("tension", cuisines_unused_sentence(intent))
     say("place", _place(intent.get("place") or {}))
     for r in evaluation.get("relaxations") or []:
         if r.get("constraint") == "conflict":
