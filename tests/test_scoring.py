@@ -172,9 +172,16 @@ def test_the_frugal_persona_prefers_the_cheaper_dish_even_within_a_budget():
 
 
 def test_a_shared_platter_is_priced_per_person():
-    p = replace(build_preferences({"budget_max_pkr": 1000}), party_size=4)
+    # A party's limit is what the table pays (2026-12-09): Rs 4,000 for 4 is Rs 1,000 each
+    p = replace(build_preferences({"budget_max_pkr": 4000}), party_size=4)
     t = scoring.budget_term(dish(price_pkr=3200, serves_min=4, serves_max=4), p)
     assert "Rs 800 each for 4" in t.sentence and t.utility == 1.0
+
+
+def test_plates_for_one_are_counted_for_everyone_at_the_table():
+    p = replace(build_preferences({"budget_max_pkr": 5000}), party_size=4)
+    t = scoring.budget_term(dish(price_pkr=1500, serves_min=1, serves_max=1), p)
+    assert "× 4 for 4: Rs 6,000 in all" in t.sentence and t.utility < 1.0
 
 
 def test_an_unchecked_price_counts_less_and_says_so():

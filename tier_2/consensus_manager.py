@@ -208,6 +208,33 @@ def build_blueprint(debate: dict, evaluation: dict) -> dict:
     }
 
 
+SURPRISE_FROM = 5  # "surprise me" draws from this many of the best
+
+
+def surprises(intent: dict) -> bool:
+    """
+    "Surprise me", "anything": the request asks for nothing in particular, so the same top
+    dish every time is the wrong answer. Every other request stays deterministic.
+    """
+    from tier_1.asks import asks_of
+
+    return bool(intent.get("surprise")) and not asks_of(intent)
+
+
+def surprise(debate: dict) -> dict:
+    """The debate with one of its top few, drawn at random, moved to the front."""
+    import random
+
+    ranked = debate["ranked"]
+    top = without_sizes(ranked)[:SURPRISE_FROM]
+    if len(top) < 2:
+        return debate
+    chosen = random.choice(top)
+    log.info("surprise: drew %s from the top %d", chosen["name"], len(top))
+    ranked = [chosen, *(c for c in ranked if c is not chosen)]
+    return {**debate, "winner": chosen, "ranked": ranked}
+
+
 def run_debate_pipeline(session_id: str = "default_session") -> dict:
     """Loads the session's candidates and scoring context, ranks, and saves the blueprint."""
     log.info("─── Tier 2: decision START (session %s) ───", session_id)
@@ -220,8 +247,11 @@ def run_debate_pipeline(session_id: str = "default_session") -> dict:
         evaluation = evaluation.model_dump()
 
     context = load_contract(session_id, "scoring_context") or {}
-    prefs = build_preferences(evaluation.get("source_intent") or {}, context)
+    intent = evaluation.get("source_intent") or {}
+    prefs = build_preferences(intent, context)
     debate = run_debate(evaluation.get("safe_candidates", []), prefs)
+    if surprises(intent):
+        debate = surprise(debate)
     save_contract(session_id, "decision_blueprint", build_blueprint(debate, evaluation))
     log.info("─── Tier 2: decision DONE ───")
     return debate

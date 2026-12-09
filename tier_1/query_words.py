@@ -296,3 +296,125 @@ def unsupported(text: str) -> list[str]:
     """What the request asks for that the app has no data for, in plain phrases."""
     said = text or ""
     return [phrase for pattern, phrase in UNSUPPORTED if pattern.search(said)]
+
+
+# A rule said earlier in the session (dialogue/memory.py), taken back: "onions are fine now",
+# "forget the onion thing", "I can eat nuts", "I'm not vegetarian any more". Only a rule that
+# was kept can be dropped, so a stray "the price is fine" drops nothing.
+_DROP_FOOD = re.compile(
+    r"\bforget\s+(?:about\s+)?(?:the\s+|my\s+)?([a-z]+)"
+    r"|\bi\s+can\s+(?:now\s+)?(?:eat|have)\s+([a-z]+)"
+    r"|\b([a-z]+)\s+(?:is|are)\s+(?:fine|ok|okay|allowed)\b"
+    r"|\b(?:no\s+longer|not)\s+allergic\s+to\s+([a-z]+)",
+    re.I,
+)
+_DROP_DIET = re.compile(
+    r"\b(?:not|no\s+longer)\s+(?:a\s+)?(vegan|vegetarian|veggie)\s+any\s*more\b"
+    r"|\bno\s+longer\s+(?:a\s+)?(vegan|vegetarian|veggie)\b"
+    r"|\b(?:forget|drop)\s+(?:the\s+)?(vegan|vegetarian|veggie)\b",
+    re.I,
+)
+
+
+def dropped_rules(text: str) -> dict[str, list[str]]:
+    """{"foods": [...], "diets": [...]} the words take back."""
+    said = text or ""
+    foods = [next(g for g in m.groups() if g).lower() for m in _DROP_FOOD.finditer(said)]
+    diets = []
+    for m in _DROP_DIET.finditer(said):
+        diet = next(g for g in m.groups() if g).lower()
+        diets.append("vegetarian" if diet == "veggie" else diet)
+    return {"foods": foods, "diets": diets}
+
+
+def without_drops(text: str) -> str:
+    """The words with any rule taken back cut out: "forget the onion thing, something spicy"
+    asks for something spicy, not for onions."""
+    said = _DROP_DIET.sub(" ", _DROP_FOOD.sub(" ", text or ""))
+    said = re.sub(r"\b(?:thing|rule|allergy|now)\b", " ", said, flags=re.I)
+    return re.sub(r"[\s,.;!]+", " ", said).strip()
+
+
+# A cuisine the words name, as the category it is on the menus. Groq reads "cheap desi lunch"
+# as the category "lunch", which no dish is, and the desi was lost.
+CUISINES = (
+    (re.compile(r"\b(desi|pakistani|traditional)\b", re.I), "desi_traditional"),
+    (re.compile(r"\b(afghan|kabuli)\b", re.I), "afghan"),
+    (re.compile(r"\b(arab(ic)?|middle eastern|lebanese|turkish)\b", re.I), "middle_eastern"),
+    (re.compile(r"\b(chinese|asian|thai|japanese|korean)\b", re.I), "chinese_asian"),
+    (re.compile(r"\b(continental|italian|western)\b", re.I), "continental_upscale"),
+    (re.compile(r"\bfast[- ]?food\b", re.I), "fast_food"),
+    (re.compile(r"\b(caf[eé]|bakery)\b", re.I), "cafe_bakery"),
+)
+
+
+def cuisine_named(text: str) -> str | None:
+    said = text or ""
+    return next((cat for pattern, cat in CUISINES if pattern.search(said)), None)
+
+
+# Two things asked for that pull against each other. Each is said plainly, with the side kept:
+# answering only one of them in silence reads as not having listened.
+_CHEAP = re.compile(r"\b(cheap(est)?|budget|sast[ai]|affordable)\b", re.I)
+_DEAR = re.compile(r"\b(most expensive|expensive|fancy|fanciest|luxur(y|ious)|premium)\b", re.I)
+_HEALTHY = re.compile(r"\b(healthy|healthiest|light|low[- ]cal(orie)?)\b", re.I)
+_DEEP_FRIED = re.compile(r"\b(deep[- ]?fried|fried|greasy|oily)\b", re.I)
+_NOT_SPICY = re.compile(rf"(?:{NEGATION})\s+spicy\b|\bmild\b", re.I)
+_HOT = re.compile(r"\bhot\b", re.I)
+_DIABETIC = re.compile(r"\b(diabetic|diabetes|sugar (patient|problem))\b", re.I)
+_SWEET = re.compile(
+    r"\b(sweet|dessert|mithai|gulab jamun|jalebi|cake|halwa|kheer|ice cream|brownie)\b", re.I
+)
+
+
+def opposites(text: str) -> list[dict]:
+    """
+    [{"id", "said"}]: the pairs that pull apart, each with the sentence that says which side
+    was kept. Effects are applied by the caller (api/pipeline.read_request).
+    """
+    said = text or ""
+    out = []
+    if _CHEAP.search(said) and _DEAR.search(said):
+        out.append(
+            {
+                "id": "price",
+                "said": "You asked for cheap and for expensive. They pull opposite ways, so I "
+                "went with cheap.",
+            }
+        )
+    if _HEALTHY.search(said) and _DEEP_FRIED.search(said) and not NOT_FRIED.search(said):
+        out.append(
+            {
+                "id": "fried",
+                "said": "Healthy and fried pull against each other, so I kept to fried and "
+                "put the healthiest of them first.",
+            }
+        )
+    if _NOT_SPICY.search(said) and _HOT.search(said) and not HOT_WEATHER.search(said):
+        out.append(
+            {
+                "id": "spice",
+                "said": "You said not spicy, so I read “hot” as served hot, not as chilli.",
+            }
+        )
+    if _DIABETIC.search(said) and _SWEET.search(said):
+        out.append(
+            {
+                "id": "sugar",
+                "said": "I can't judge what's safe for diabetes, and sweets are high in sugar. "
+                "Please check with the restaurant or your doctor.",
+            }
+        )
+    return out
+
+
+# Nothing asked for but a pick: "surprise me", "anything", "whatever you like"
+SURPRISE = re.compile(
+    r"\b(surprise me|random|anything( is fine| goes)?|whatever|you (choose|pick|decide)|"
+    r"dealer'?s choice|kuch bhi)\b",
+    re.I,
+)
+
+
+def wants_surprise(text: str) -> bool:
+    return bool(SURPRISE.search(text or ""))

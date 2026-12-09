@@ -13,7 +13,7 @@ from tier_1.contracts import session_store
 CONTRACT = "conversation"
 LOWEST = ("ceiling", "price_below", "calories_below", "spice_below")  # tighter means lower
 # tighter means higher
-HIGHEST = ("calories_above", "protein_at_least", "spice_above", "health_above")
+HIGHEST = ("price_above", "calories_above", "protein_at_least", "spice_above", "health_above")
 
 
 class Adjustments(BaseModel):
@@ -27,6 +27,7 @@ class Adjustments(BaseModel):
 
     ceiling: Optional[float] = None
     price_below: Optional[float] = None
+    price_above: Optional[float] = None  # "fancier than this"
     party_size: Optional[int] = None
     craved: dict[str, float] = Field(default_factory=dict)
     category: Optional[str] = None
@@ -86,3 +87,15 @@ def load(session_id: str) -> Conversation | None:
 
 def save(session_id: str, conversation: Conversation) -> None:
     session_store.save_contract(session_id, CONTRACT, conversation)
+
+
+def clear(session_id: str) -> None:
+    """Start over: the conversation and the pick it was about, so nothing typed next is read as
+    following on from them."""
+    client = session_store.get_redis()
+    client.delete(
+        *(
+            f"{session_id}:{name}"
+            for name in (CONTRACT, "decision_blueprint", "candidate_evaluation")
+        )
+    )

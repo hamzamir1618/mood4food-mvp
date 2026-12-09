@@ -221,6 +221,6 @@ def examine(evaluation: dict, context: dict, location: dict | None) -> dict:
             r for r in evaluation.get("relaxations") or [] if r.get("constraint") == "conflict"
         ]
         found["message"] = " ".join(
-            s for s in (relaxation_sentence(clashes, said_in(intent)), exact) if s
+            s for s in (relaxation_sentence(clashes, said_in(intent), intent), exact) if s
         )
     return found

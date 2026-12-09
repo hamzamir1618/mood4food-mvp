@@ -34,6 +34,7 @@ from pipeline.ingredients import (
 )
 from pipeline.nutrition import estimate, implausible, is_soup
 from pipeline.sources import dish_uid, load_handoff, load_master, load_ocr_candidates, norm
+from pipeline.taste_rules import served_hot
 from pipeline.usda_reference import load_reference
 from taste_enrichment import enrich_taste_profiles
 
@@ -562,6 +563,8 @@ def build() -> tuple[list[dict], dict]:
         spice = spice_from_name(name, taste["taste_spice"])
         if spice is not None:
             taste["taste_spice"], taste_source = spice, "name_rule"
+        elif served_hot(name, category, ingredients):  # "Hot Chocolate" is a temperature
+            taste["taste_spice"], taste_source = 0.0, "name_rule"
 
         # Quarantine: kept on file, never recommended
         reasons = []

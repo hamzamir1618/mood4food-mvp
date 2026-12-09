@@ -63,3 +63,26 @@ def chat(request: Request, turn: ChatTurn):
     from dialogue.manager import handle
 
     return handle(request, turn)
+
+
+@router.get("/chat/remembered")
+def remembered(request: Request):
+    """The rules kept from earlier requests this session, for the home screen to show."""
+    from dialogue import memory
+
+    return {"remembered": memory.summary(request.state.session_id)}
+
+
+@router.post("/chat/reset")
+@limiter.limit("30/minute")
+def reset(request: Request):
+    """
+    Start over: the rules kept from earlier requests and the conversation are cleared. A signed-in
+    user's saved profile is untouched; it applies to every request.
+    """
+    from dialogue import memory, state
+
+    session_id = request.state.session_id
+    memory.forget(session_id)
+    state.clear(session_id)
+    return {"remembered": []}

@@ -14,6 +14,7 @@ from neo4j import GraphDatabase
 
 from config import settings
 from pipeline.ingredients import ALLERGEN_TAGS, VOCABULARY
+from pipeline.taste_rules import served_hot
 from tier_1 import context_search, query_words
 from tier_1.photo_credits import commons, photo_credit
 
@@ -339,8 +340,10 @@ def prefer_named_ingredient(
 
 
 def said_in(intent: dict) -> str:
-    """The user's own words, for the rules that read them (tier_1/query_words.py)."""
-    return " ".join(str(intent.get(k) or "") for k in ("raw_input", "craving"))
+    """The user's own words, for the rules that read them (tier_1/query_words.py), with any
+    follow-up typed after them ("same but not spicy"; dialogue/followup.py)."""
+    words = [str(intent.get(k) or "") for k in ("raw_input", "craving")]
+    return " ".join([*words, *(intent.get("then_said") or [])])
 
 
 MEAL_WORDS = ("lunch", "dinner", "brunch", "supper", "snack", "meal")
@@ -364,7 +367,7 @@ def cannot_sentence(said: str) -> str:
     return f"I can't {', '.join(missing)}, so I've gone on the rest of your request."
 
 
-def relaxation_sentence(relaxations: list[dict], said: str = "") -> str:
+def relaxation_sentence(relaxations: list[dict], said: str = "", intent: dict | None = None) -> str:
     """
     What the user is owed when the query asked for something the menus couldn't meet, or for
     something the app has no data for. The pipeline widens rather than returning nothing, and
@@ -393,8 +396,17 @@ def relaxation_sentence(relaxations: list[dict], said: str = "") -> str:
         ),
         "",
     )
+    ruled_out = any(
+        r.get("reason") == "ruled_out" and str(r.get("old_value") or "").strip() == asked
+        for r in relaxations
+    )
     if asked.lower() in MEAL_WORDS:
         gave_up = "I don't sort dishes by meal time, so I've gone on the rest of your request."
+    elif asked and ruled_out:
+        gave_up = (
+            f"Every {asked} on the menus has something you've ruled out, so I've left it out "
+            "and found the closest safe dish."
+        )
     elif asked:
         gave_up = f"I couldn't find {asked} on the menus I hold, so this is the closest I have."
     elif mood:
@@ -402,7 +414,22 @@ def relaxation_sentence(relaxations: list[dict], said: str = "") -> str:
         gave_up = f"Nothing here is properly {word}, so this is the closest I have."
     else:
         gave_up = ""
-    return " ".join(s for s in (*clashes, cannot, gave_up) if s)
+    return " ".join(s for s in (*clashes, cannot, gave_up, *_said_of(intent or {})) if s)
+
+
+def _said_of(intent: dict) -> list[str]:
+    """What the request is owed about itself: a place the menus don't cover, and two asks that
+    pull against each other (api/pipeline.read_request records both)."""
+    out = [t["said"] for t in intent.get("tensions") or [] if t.get("said")]
+    place = intent.get("place") or {}
+    if place.get("kind") == "city":
+        out.append(
+            f"I only know Islamabad menus, so I can't help in {place['name']}. "
+            "This is from Islamabad."
+        )
+    elif place.get("kind") == "unknown":
+        out.append(f"I don't know where {place['name']} is, so distance didn't count.")
+    return out
 
 
 # A drink goes by several names on Islamabad menus; asking for one finds them all.
@@ -839,7 +866,11 @@ def query_safe_candidates(
                             "sour": float(record["taste_sour"] or 0),
                             "bitter": float(record["taste_bitter"] or 0),
                             "umami": float(record["taste_umami"] or 0),
-                            "spice": float(record["taste_spice"] or 0),
+                            "spice": (
+                                0.0
+                                if served_hot(record["name"], cat, record.get("ingredients"))
+                                else float(record["taste_spice"] or 0)
+                            ),
                         },
                     }
                 )
@@ -1141,12 +1172,17 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
             len(candidates),
             preferred_category,
         )
+        # Was it the menus or the rules? "Kung pao chicken" for someone allergic to nuts is on
+        # the menus, and every one has peanuts: saying it isn't there would be untrue.
+        ruled_out = 0
+        if not candidates and (allergens or is_vegan or is_vegetarian or is_halal):
+            ruled_out = len(query_safe_candidates([], budget, preferred_category))
         relaxations.append(
             {
                 "constraint": "preferred_category",
                 "old_value": preferred_category,
                 "new_value": None,
-                "reason": "few_candidates_found",
+                "reason": "ruled_out" if ruled_out else "few_candidates_found",
             }
         )
         # drop category requirement
@@ -1156,7 +1192,13 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
             allergens, budget, preferred_category, is_vegan, is_vegetarian, is_halal=is_halal
         )
         trace.append(
-            {"step": "category", "asked": asked_for, "relaxed": True, "count": len(candidates)}
+            {
+                "step": "category",
+                "asked": asked_for,
+                "relaxed": True,
+                "count": len(candidates),
+                "ruled_out": ruled_out,
+            }
         )
 
     # A dish the query names ("karahi", "biryani") narrows the pool to dishes with that name
@@ -1357,6 +1399,7 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
                 if not (named_hit and r.get("constraint") == "preferred_category")
             ],
             said_in(intent),
+            intent,
         )
         log.info("found %d candidates%s", len(candidates), f" — {msg}" if msg else "")
 

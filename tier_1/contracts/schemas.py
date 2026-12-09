@@ -27,6 +27,17 @@ class GroundedIntent(BaseModel):
     # trade-off that set them aside, for the walkthrough to say so.
     set_aside: List[str] = Field(default_factory=list)
     chose: Optional[Dict[str, Any]] = None
+    # Rules said earlier in the session and still kept (dialogue/memory.py), as the person
+    # would say them ("no nuts", "vegetarian"), for the walkthrough to name.
+    remembered: List[str] = Field(default_factory=list)
+    # Typed after the request and read as changing it ("same but in G-9"; dialogue/followup.py)
+    then_said: List[str] = Field(default_factory=list)
+    # Two things asked for that pull against each other, and the side kept (query_words.opposites)
+    tensions: List[Dict[str, Any]] = Field(default_factory=list)
+    # A place named that isn't one of the restaurant areas (tier_1/places.py)
+    place: Optional[Dict[str, Any]] = None
+    # "Surprise me": nothing asked, so the pick is drawn from the top few (consensus_manager.py)
+    surprise: bool = False
 
 
 class Candidate(BaseModel):

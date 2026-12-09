@@ -290,6 +290,11 @@ def test_a_typed_answer_still_answers_when_it_isnt_marked_new(chat):
 
 
 def test_a_refinement_word_in_a_new_request_doesnt_refine_the_old_pick(chat):
+    """A sentence of its own that happens to say "cheaper" is a new request. A bare "something
+    cheaper" typed after a pick is about that pick (dialogue/followup.py), as of 2026-12-09."""
+    until_pick(chat, "chicken karahi")
+    say(chat, text="spicy chicken today, a bit cheaper than usual", new=True)
+    assert chat.calls["extract"] == 2
     until_pick(chat, "chicken karahi")
     say(chat, text="something cheaper", new=True)
-    assert chat.calls["extract"] == 2
+    assert chat.calls["extract"] == 3  # refined, not read again

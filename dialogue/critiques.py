@@ -8,6 +8,7 @@ import re
 
 CRITIQUES = {
     "cheaper": "Cheaper",
+    "fancier": "Fancier",
     "lighter": "Lighter",
     "healthier": "Healthier",
     "more_filling": "More filling",
@@ -17,6 +18,7 @@ CRITIQUES = {
 }
 WORDS = {
     "cheaper": "cheaper",
+    "fancier": "fancier",
     "lighter": "lighter",
     "healthier": "healthier",
     "more_filling": "more filling",
@@ -29,6 +31,7 @@ PATTERNS = (
     ("milder", r"\b(milder|less spicy|not (so |too )?spicy|too spicy|less hot)\b"),
     ("spicier", r"\b(spicier|more spicy|hotter|more heat|extra spicy)\b"),
     ("cheaper", r"\b(cheaper|less expensive|lower price|too expensive|too pricey)\b"),
+    ("fancier", r"\b(fancier|more upscale|more expensive|something nicer|too cheap)\b"),
     ("more_filling", r"\b(more filling|heavier|bigger|more food|still hungry)\b"),
     ("lighter", r"\b(lighter|less heavy|fewer calories|low[- ]?cal(orie)?)\b"),
     ("healthier", r"\b(healthier|more healthy|something healthy)\b"),
@@ -53,6 +56,8 @@ def adjustment(critique: str, winner: dict, utilities: dict) -> dict | None:
     spice = float((winner.get("taste_profile") or {}).get("spice") or 0.0)
     if critique == "cheaper":
         return {"price_below": price}
+    if critique == "fancier":
+        return {"price_above": price}  # within any limit already set, which still holds
     if critique == "lighter":
         return {"calories_below": kcal, "goal": "light"} if kcal else None
     if critique == "more_filling":

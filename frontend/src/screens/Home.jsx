@@ -39,7 +39,17 @@ function Stamp() {
   );
 }
 
-export default function Home({ onStart, busy, initialQuery, onAbout, onTaste, notFood, onExample }) {
+export default function Home({
+  onStart,
+  busy,
+  initialQuery,
+  onAbout,
+  onTaste,
+  notFood,
+  onExample,
+  kept = [],
+  onStartOver,
+}) {
   // The offer to learn a taste is only worth making to someone the app knows nothing about.
   const [askTaste, setAskTaste] = useState(false);
   useEffect(() => {
@@ -123,6 +133,24 @@ export default function Home({ onStart, busy, initialQuery, onAbout, onTaste, no
           maxLength={500}
           style={{ marginTop: 6 }}
         />
+        {/* Rules from an earlier request still hold until Start over. */}
+        {(kept.length > 0 || initialQuery) && onStartOver && (
+          <div className="kept rise" role="status">
+            <span className="small">
+              {kept.length > 0 ? (
+                <>
+                  <span className="lab lab-sm muted">Remembering </span>
+                  {kept.join(' · ')}
+                </>
+              ) : (
+                <span className="muted">Typing “same but…” changes your last request.</span>
+              )}
+            </span>
+            <button className="chip lab lab-sm" onClick={onStartOver} disabled={busy}>
+              Start over
+            </button>
+          </div>
+        )}
         {/* Not a request for food: said here, before any question is asked. */}
         {notFood && (
           <div className="not-food rise" role="status">

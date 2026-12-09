@@ -34,7 +34,11 @@ def recommend(
     Runs the whole pipeline for one query and returns the enriched blueprint. A location
     ({lat, lng, label}) is kept with the session; without one, the session's last is used.
     """
+    from dialogue import memory
+
     intent, location = read_request(text, audio_path, image_path, location)
+    # Rules said earlier in the session ("I'm allergic to peanuts") hold for this request too
+    intent = memory.carry(request.state.session_id, intent)
     return recommend_intent(request, intent, location)
 
 
@@ -100,12 +104,61 @@ def read_request(
             intent["preferred_category"] = wanted
             intent["preferred_category_raw_phrase"] = wanted
             log.info("the words ask for '%s', which the extractor didn't name", wanted)
-    if location is None and query_words.mentions_a_place(said):
+    # A meal is a time to eat, not a kind of dish: "cheap desi lunch" was read as the category
+    # "lunch", which no dish is, and the desi was lost. The meal still counts in the score
+    # (tier_2/scoring.py reads it from the words); the category is the cuisine the words name.
+    from tier_1.symbolic_anchoring import MEAL_WORDS
+
+    if str(intent.get("preferred_category") or "").strip().lower() in MEAL_WORDS:
+        log.info("'%s' is a meal, not a dish", intent["preferred_category"])
+        intent["preferred_category"] = intent["preferred_category_raw_phrase"] = ""
+    if not intent.get("preferred_category"):
+        cuisine = query_words.cuisine_named(said)
+        if cuisine:
+            intent["preferred_category"] = intent["preferred_category_raw_phrase"] = cuisine
+            log.info("the words name the cuisine '%s'", cuisine)
+    location = _place(said, intent, location)
+    # Two things asked for that pull apart ("not spicy but hot"): each is said, with the side kept
+    tensions = query_words.opposites(said)
+    if tensions:
+        intent["tensions"] = tensions
+        if any(t["id"] == "spice" for t in tensions):
+            # "hot" here is how it's served; "not spicy" is the flavour asked for
+            intent["mood_vector"] = {**(intent.get("mood_vector") or {}), "spice": 0.0}
+        log.info("the request pulls two ways: %s", [t["id"] for t in tensions])
+    intent["surprise"] = query_words.wants_surprise(said)
+    return intent, location
+
+
+def _place(said: str, intent: dict, location: dict | None) -> dict | None:
+    """
+    Where to measure from: a restaurant area the words name, else an Islamabad place they name
+    (tier_1/places.py). A city the menus don't cover, or a place the app can't find, is
+    recorded so the reply can say so rather than ignore it.
+    """
+    from tier_1 import places, query_words
+
+    if location is not None:
+        return location
+    if query_words.mentions_a_place(said):
         here = query_words.area_asked(said, _known_areas())
         if here:
-            location = here
             log.info("measuring from %s, named in the request", here["label"])
-    return intent, location
+            return here
+    here = places.landmark(said)
+    if here:
+        intent["place"] = {"kind": "landmark", "name": here["label"]}
+        log.info("measuring from %s, a place named in the request", here["label"])
+        return here
+    city = places.city(said)
+    if city:
+        intent["place"] = {"kind": "city", "name": city}
+        log.info("the request names %s, which the menus don't cover", city)
+        return None
+    sector = places.sector_named(said)
+    if sector:
+        intent["place"] = {"kind": "unknown", "name": sector}
+    return None
 
 
 def recommend_intent(request: Request, intent: dict, location: dict | None = None) -> dict:

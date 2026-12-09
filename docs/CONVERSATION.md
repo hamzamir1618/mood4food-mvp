@@ -24,7 +24,10 @@ Any turn may also carry `"location": {"lat": 33.69, "lng": 73.03, "label": "G-9 
 Typed text is read as the most likely of these:
 1. **While a question is open,** text that names one of its answers counts as that answer: "something hot", "around 1,200", "for 3 people".
 2. **After a recommendation,** a short message (8 words or fewer) that asks for a refinement is one: "same but cheaper", "not so spicy".
-3. **Anything else** is a new request.
+3. **After a recommendation, a follow-up** changes that request rather than starting over, even when sent with `"new": true` (`dialogue/followup.py`). A follow-up starts like "same but", "what if", "how about", "make it", "actually" or "and …", or is a bare comparison such as "cheaper", "fancier" or "a bit spicier". What it states (a budget, a cuisine or dish, a flavour, a place, a head count) replaces the old one; everything else is kept, and the walkthrough says "Then you said …". A bare comparison is applied as a refinement.
+4. **Anything else** is a new request.
+
+**Rules carry over** (`dialogue/memory.py`). An allergy, a diet, halal or a food left out, said in any request, holds for every later request in the session, as a saved profile does. The person can take one back in words ("onions are fine now", "I'm not vegetarian any more"), or clear them all with `POST /chat/reset` (the home screen's Start over), which also forgets the current pick. Replies carry `"remembered"`: the rules kept from earlier, as words. `GET /chat/remembered` returns the same.
 
 Every reply is one of two shapes:
 
@@ -113,6 +116,6 @@ Each suggestion carries the exact profile update to send, and the client sends i
 ## Limits
 
 - **Only four questions exist,** and their answers are fixed lists plus typed budgets and head counts. Anything else typed while a question is open starts a new request. A turn sent with `"new": true` is always a new request, never an answer or a refinement: the app's request box sends it, so a question left open by a reload or by going Back can't capture the next request.
-- **Refinements only narrow.** "I could spend more" or "show me more options" needs a new request, because the candidates were found under the original budget.
-- **The party size only changes price per person** (see `DECISION_CORE.md`). It doesn't yet favour dishes meant for sharing.
+- **Refinements only narrow.** A follow-up such as "what if I go to 4000" runs the request again with the new limit, so it can widen.
+- **A party's budget is what the table pays.** A dish is ordered as many times as the party needs (`ceil(party / serves)`), its total must fit the limit, and the pick says how many to order. It doesn't yet favour dishes meant for sharing beyond their price.
 - **Screens come with Phase 6.** Until then the endpoint can be used from FastAPI's `/docs` page.
