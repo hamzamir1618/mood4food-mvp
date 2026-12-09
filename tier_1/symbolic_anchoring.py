@@ -294,6 +294,13 @@ def narrow_to_named_dish(candidates: list[dict], intent: dict) -> tuple[list[dic
 # when enough dishes name the ingredient, those are kept; with fewer, nothing changes.
 NAMED_INGREDIENT_MIN = 5
 
+# A flavour leads a request (get_dominant_mood) at this strength, this far ahead of the next.
+# The same 0.7 and the same 0.3 gap the old rule implied (0.7 against at most 0.4).
+MOOD_LEADS = 0.7
+MOOD_AHEAD = 0.3
+# A flavour this strong that doesn't lead still counts in the score, and the walkthrough says so
+MOOD_WEIGHED = 0.5
+
 
 PROTEIN_ANIMALS = ("meat", "fish", "shellfish")
 
@@ -1012,31 +1019,18 @@ def write_candidate_evaluation(
 
 def get_dominant_mood(mood_vector: dict) -> str | None:
     """
-    Identifies if a mood vector has a strictly dominant dimension.
-    Thresholds (defensible defaults, avoiding hidden magic numbers):
-      - Dominant dimension must be >= 0.7
-      - All other dimensions must be <= 0.4 (comparatively low)
-    Returns the dominant dimension name, or None if none qualify.
+    The flavour a request leads with: the strongest, when it is at least 0.7 and at least 0.3
+    ahead of the next. "Hot and sweet" is read as sweet 1.0 and spice 0.5: sweet leads, and
+    spice still counts in the score. Requiring every other flavour to be at most 0.4 had
+    dropped both, and the request was told it named no flavour. Two equal flavours ("sweet
+    and sour") have no leader; both count in the score. None when nothing leads.
     """
-    if not mood_vector:
+    ranked = sorted(((float(v or 0), k) for k, v in (mood_vector or {}).items()), reverse=True)
+    if not ranked or ranked[0][0] < MOOD_LEADS:
         return None
-
-    candidates = []
-    for k, v in mood_vector.items():
-        if v >= 0.7:
-            candidates.append(k)
-
-    if len(candidates) != 1:
+    if len(ranked) > 1 and ranked[0][0] - ranked[1][0] < MOOD_AHEAD - 1e-9:  # 0.7 - 0.4
         return None
-
-    dominant = candidates[0]
-
-    # Check if others are comparatively low (<= 0.4)
-    for k, v in mood_vector.items():
-        if k != dominant and v > 0.4:
-            return None
-
-    return dominant
+    return ranked[0][1]
 
 
 def run_anchoring_pipeline(intent_dict: dict = None) -> dict:

@@ -1,7 +1,11 @@
 import os
 
+import pytest
+
 from tier_1.image_ingestion import classify_dish
 from tier_1.symbolic_anchoring import get_all_dish_names
+
+pytestmark = pytest.mark.slow  # loads the image model
 
 
 def test_classify_dish_biryani():

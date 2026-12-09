@@ -68,9 +68,37 @@ def _read(intent: dict, asks: list[asking.Ask]) -> str:
         word = asking.TASTE_WORDS.get(dim, dim)
         parts.append(f"not {'very ' if limit >= query_words.AVOID_VERY else ''}{word}")
     parts += rules_words(intent)
+    weighed = _weighed_flavours(intent, asks)
+    if weighed:
+        words = _join([asking.TASTE_WORDS.get(dim, dim) for dim in weighed])
+        one = len(weighed) == 1
+        verb, rule = ("counts", "doesn't") if one else ("count", "don't")
+        if not parts:
+            return (
+                f"I read that as: {words}, which {verb} towards the score "
+                f"but {rule} rule dishes out."
+            )
+        return (
+            f"I read that as: {_join(parts)}. {words[0].upper()}{words[1:]} {verb} towards the "
+            f"score too, but {rule} rule dishes out."
+        )
     if not parts:
         return "I found no particular dish, price or flavour in that, so everything stayed open."
     return f"I read that as: {_join(parts)}."
+
+
+def _weighed_flavours(intent: dict, asks: list[asking.Ask]) -> list[str]:
+    """Flavours the request names that don't lead it ("hot" in "hot and sweet"), strongest first."""
+    from tier_1.symbolic_anchoring import MOOD_WEIGHED
+
+    led = {a.key for a in asks if a.kind == "taste"}
+    aside = set(intent.get("set_aside") or [])
+    mood = {k: float(v or 0) for k, v in (intent.get("mood_vector") or {}).items()}
+    return [
+        dim
+        for dim, v in sorted(mood.items(), key=lambda kv: -kv[1])
+        if v >= MOOD_WEIGHED and dim not in led and f"taste:{dim}" not in aside
+    ]
 
 
 def _from_trace(trace: list[dict], counts: dict) -> list[str]:

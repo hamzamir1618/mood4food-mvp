@@ -133,6 +133,20 @@ def drinks(run: Run) -> None:
         run.check(rec is not None and not drinks, f"“{text}” shows no drinks", f"drinks: {drinks}")
 
 
+def flavours(run: Run) -> None:
+    print("\n== Two flavours: the stronger leads")
+    rec = run.ask("give me something hot and sweet")
+    dish = (rec or {}).get("winning_dish") or {}
+    sweet = float((dish.get("taste_profile") or {}).get("sweet") or 0)
+    run.check(sweet >= 0.5, "“hot and sweet” picks a sweet dish", f"{dish.get('name')}: {sweet}")
+    story = _walkthrough(rec or {})
+    run.check(
+        "no particular" not in story and "sweet" in story,
+        "the walkthrough says sweet was read",
+        story[:300] or "(no walkthrough)",
+    )
+
+
 def search(run: Run) -> None:
     print("\n== Dishes are found by whole words")
     for text, want, never in [
@@ -243,6 +257,7 @@ def main() -> None:
         print(f"\nThe app isn't reachable at {run.base}: {exc}")
         sys.exit(1)
     drinks(run)
+    flavours(run)
     search(run)
     rules(run)
     photos(run)

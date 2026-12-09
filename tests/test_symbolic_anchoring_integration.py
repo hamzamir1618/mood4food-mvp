@@ -12,6 +12,8 @@ except ImportError:
 
 from tier_1.symbolic_anchoring import query_safe_candidates
 
+pytestmark = pytest.mark.slow  # starts a throwaway Neo4j
+
 
 def _parse_allergens(raw):
     """Mirror the Dish schema's allergen validator: '' -> [], JSON list -> list.

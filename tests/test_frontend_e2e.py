@@ -17,6 +17,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+pytestmark = pytest.mark.slow  # drives the real app in a browser
+
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "frontend" / "dist" / "index.html"
 ADAPTED = "high protein, no nuts"  # a goal and a food rule: two adaptations to draw
