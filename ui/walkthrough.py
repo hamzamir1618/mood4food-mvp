@@ -68,10 +68,17 @@ def _read(intent: dict, asks: list[asking.Ask]) -> str:
     for dim, limit in query_words.avoided_tastes(raw).items():
         word = asking.TASTE_WORDS.get(dim, dim)
         parts.append(f"not {'very ' if limit >= query_words.AVOID_VERY else ''}{word}")
+    avoided = query_words.avoided_cooking(raw)
+    if avoided:  # "not fried or grilled"
+        parts.append("not " + " or ".join(m for m in ("fried", "grilled") if m in avoided))
     parts += rules_words(intent)
     if intent.get("sweets_of") == "desi":  # the café category is only how it's searched
         parts = ["desi sweet" if p == asking.CUISINE_WORDS["cafe_bakery"] else p for p in parts]
     parts = list(dict.fromkeys(parts))  # "pizza" the cuisine and the dish is said once
+    said_as = intent.get("food_said_as")
+    if said_as:  # "tomato (you said “tamatar”)"
+        food = str(intent.get("preferred_category") or "")
+        parts = [f"{p} (you said “{said_as}”)" if p == food else p for p in parts]
     weighed = _weighed_flavours(intent, asks)
     if weighed:
         words = _join([asking.TASTE_WORDS.get(dim, dim) for dim in weighed])
@@ -202,6 +209,13 @@ def _from_trace(trace: list[dict], counts: dict) -> list[str]:
             )
         elif kind == "cooking":
             out.append(f"{count:,} of them are {asked}.")
+        elif kind == "avoid_cooking" and step.get("relaxed"):
+            out.append(
+                f"Only {count:,} of them aren't {asked}, going by their names: too few, so I "
+                "kept them all."
+            )
+        elif kind == "avoid_cooking":
+            out.append(f"{count:,} of them aren't {asked}, going by their names, so I kept those.")
         elif kind == "meaning":
             out.append(
                 f"No rule reads “{asked}”, so I compared your words with each dish's description "

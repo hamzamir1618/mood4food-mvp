@@ -48,11 +48,30 @@ def test_a_dislike_does_not_run_on_past_the_food():
         ("not too oily", "grilled", True),
         ("fried chicken", "fried", False),
         ("a burger", None, False),
+        ("Not fried or grilled but chicken", None, True),
+        ("neither fried nor grilled", None, True),
+        ("not grilled, something fried", "fried", False),
+        ("no bbq please", None, False),
     ],
 )
 def test_a_cooking_method_is_read_from_the_words(text, asked, avoids):
     assert words.cooking_asked(text) == asked
     assert words.avoids_frying(text) is avoids
+
+
+@pytest.mark.parametrize(
+    "text, avoided",
+    [
+        ("Not fried or grilled but chicken", {"fried", "grilled"}),
+        ("neither fried nor grilled", {"fried", "grilled"}),
+        ("no bbq or fried stuff", {"fried", "grilled"}),
+        ("not grilled", {"grilled"}),
+        ("nothing fried", {"fried"}),
+        ("grilled chicken", set()),
+    ],
+)
+def test_one_negation_rules_out_every_cooking_method_listed(text, avoided):
+    assert words.avoided_cooking(text) == avoided
 
 
 def test_grilled_names_are_the_ones_cooked_that_way():

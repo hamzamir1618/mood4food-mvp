@@ -131,3 +131,30 @@ def test_in_the_real_graph_cold_and_spicy_finds_cold_spicy_dishes():
     )
     names = [c["name"] for c in found["safe_candidates"]]
     assert len(names) >= 3 and all(served_cold(n) for n in names), names
+
+
+# ── A food named in Urdu ("tamatar") ────────────────────────────────────────
+def test_an_urdu_food_word_is_searched_as_the_ingredient(monkeypatch):
+    from api import pipeline
+
+    monkeypatch.setattr(pipeline, "_names_a_dish", lambda term: False)
+    intent, _ = _read(monkeypatch, "tamatar", {"preferred_category": "tamatar"})
+    assert intent["preferred_category"] == "tomato" and intent["food_said_as"] == "tamatar"
+    intent, _ = _read(monkeypatch, "murghi", {"preferred_category": "murghi"})
+    assert intent["preferred_category"] == "chicken"
+
+
+def test_a_word_that_names_dishes_is_searched_as_said(monkeypatch):
+    from api import pipeline
+
+    monkeypatch.setattr(pipeline, "_names_a_dish", lambda term: term == "salmon")
+    intent, _ = _read(monkeypatch, "salmon", {"preferred_category": "salmon"})
+    assert intent["preferred_category"] == "salmon" and not intent.get("food_said_as")
+
+
+def test_the_walkthrough_says_what_the_word_was_read_as():
+    from ui.walkthrough import steps
+
+    intent = {"raw_input": "tamatar", "preferred_category": "tomato", "food_said_as": "tamatar"}
+    said = [s["text"] for s in steps({"source_intent": intent}, None, {})]
+    assert "I read that as: tomato (you said “tamatar”)." in said, said

@@ -41,6 +41,7 @@ class GroundedIntent(BaseModel):
     # "Desi and sweet": desserts are café food on the menus, so desi sweets are found by name
     sweets_of: Optional[str] = None
     served: Optional[str] = None  # "cold": dishes served cold, found by name
+    food_said_as: Optional[str] = None  # "tamatar", when the food is searched as "tomato"
     # Cuisines the words named that the search couldn't use ("fast food" beside "desi sweet")
     cuisines_unused: List[str] = Field(default_factory=list)
 
