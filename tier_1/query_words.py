@@ -93,7 +93,14 @@ NOT_FRIED = re.compile(
 # Grilled names in the data: what a dish is called when it is cooked this way.
 GRILLED_NAME = re.compile(
     r"\b(grill(ed)?|bbq|barbecue|tandoori|tikka|seekh|sajji|kebab|kabab|shawarma|steak|"
-    r"roast(ed)?|smoked|shashlik|boti)\b",
+    r"roast(ed)?|smoked|shashlik|boti|skewers?|tawook|taouk|malai boti)\b",
+    re.I,
+)
+# Fried names in the data. Wider than FRIED, which reads the request: "chicken wings" asks for
+# wings, not for frying, but a dish called wings is fried.
+FRIED_NAME = re.compile(
+    r"\b(fried|deep[- ]fried|crispy|broast(ed)?|tempura|katsu|pakora|nuggets?|zinger|strips|"
+    r"tenders|wings?|tabaka|fingers|popcorn|fritters?|samosas?|spring rolls?|fries)\b",
     re.I,
 )
 
@@ -221,17 +228,43 @@ def excluded_foods(text: str) -> list[str]:
     return out
 
 
+# "Not fried or grilled", "neither fried nor grilled", "no bbq or fried": one negation covers
+# every cooking method listed after it. Read as "not fried" alone, it asked for grilled.
+_COOKED = r"(?:deep[- ])?(?:fried|oily|greasy|grilled|grill|bbq|barbecue|barbeque|tandoori)"
+NOT_COOKED = re.compile(
+    r"\b(?:not|no|nothing|non|neither|without|avoid)[- ](?:too |very |so |anything )?"
+    rf"({_COOKED}(?:\s*(?:,|or|nor|and)\s*{_COOKED})*)\b",
+    re.I,
+)
+_GRILL_WORD = re.compile(r"grill|bbq|barbe[cq]ue|tandoori", re.I)
+_FRY_WORD = re.compile(r"fried|oily|greasy", re.I)
+
+
+def avoided_cooking(text: str) -> set[str]:
+    """The cooking methods the words rule out: {"fried"}, {"grilled"} or both."""
+    out: set[str] = set()
+    for match in NOT_COOKED.finditer(text or ""):
+        if _FRY_WORD.search(match.group(1)):
+            out.add("fried")
+        if _GRILL_WORD.search(match.group(1)):
+            out.add("grilled")
+    if NOT_FRIED.search(text or ""):
+        out.add("fried")
+    return out
+
+
 def cooking_asked(text: str) -> str | None:
     """ "grilled" or "fried" when the words ask for it, else None. Avoiding frying asks for
-    grilled, which is what the menus name."""
-    said = text or ""
-    if GRILLED.search(said) or NOT_FRIED.search(said):
+    grilled, which is what the menus name, unless grilling is ruled out too."""
+    avoided = avoided_cooking(text)
+    said = NOT_COOKED.sub(" ", text or "")  # what's left is asked for, not ruled out
+    if "grilled" not in avoided and (GRILLED.search(said) or "fried" in avoided):
         return "grilled"
-    return "fried" if FRIED.search(said) else None
+    return "fried" if "fried" not in avoided and FRIED.search(said) else None
 
 
 def avoids_frying(text: str) -> bool:
-    return bool(NOT_FRIED.search(text or ""))
+    return "fried" in avoided_cooking(text)
 
 
 def area_asked(text: str, areas: list[dict]) -> dict | None:

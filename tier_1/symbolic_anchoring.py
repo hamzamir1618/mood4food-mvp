@@ -1423,11 +1423,13 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
     # and drop the fried ones when the request says "not fried". Only when enough are left.
     cooking = query_words.cooking_asked(said_in(intent))
     if cooking and candidates:
-        wanted = query_words.FRIED if cooking == "fried" else query_words.GRILLED_NAME
+        wanted = query_words.FRIED_NAME if cooking == "fried" else query_words.GRILLED_NAME
         kept = [c for c in candidates if wanted.search(c.get("name") or "")]
         if query_words.avoids_frying(said_in(intent)):
             kept = [
-                c for c in kept or candidates if not query_words.FRIED.search(c.get("name") or "")
+                c
+                for c in kept or candidates
+                if not query_words.FRIED_NAME.search(c.get("name") or "")
             ]
         if len(kept) >= NAMED_INGREDIENT_MIN:
             log.info(
@@ -1438,6 +1440,27 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
             )
             candidates = kept
             trace.append({"step": "cooking", "asked": cooking, "count": len(candidates)})
+    # ...and every method it rules out: "not fried or grilled" leaves neither.
+    avoided = query_words.avoided_cooking(said_in(intent))
+    if avoided and not cooking and candidates:
+        names = {"fried": query_words.FRIED_NAME, "grilled": query_words.GRILLED_NAME}
+        kept = [
+            c for c in candidates if not any(names[m].search(c.get("name") or "") for m in avoided)
+        ]
+        too_few = len(kept) < NAMED_INGREDIENT_MIN
+        if not too_few:
+            log.info(
+                "not %s: the candidates went from %d to %d", avoided, len(candidates), len(kept)
+            )
+            candidates = kept
+        trace.append(
+            {
+                "step": "avoid_cooking",
+                "asked": " or ".join(m for m in ("fried", "grilled") if m in avoided),
+                "relaxed": too_few,
+                "count": len(kept),
+            }
+        )
 
     # Where the search had to widen, what is left is no longer all a match, so each dish
     # carries how much of the request it meets, and Tier 2 ranks the closest first.

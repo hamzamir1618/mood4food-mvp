@@ -117,6 +117,7 @@ def read_request(
         if cuisine:
             intent["preferred_category"] = intent["preferred_category_raw_phrase"] = cuisine
             log.info("the words name the cuisine '%s'", cuisine)
+    _food_word(intent)
     _cuisines(said, intent)
     location = _place(said, intent, location)
     # Two things asked for that pull apart ("not spicy but hot"): each is said, with the side kept
@@ -131,6 +132,49 @@ def read_request(
     # No data says how a dish is served, but a salad, a raita or a kulfi says it by its name
     intent["served"] = "cold" if query_words.wants_cold(said) else None
     return intent, location
+
+
+# Urdu words for a food the ingredient list doesn't spell
+URDU_FOODS = {"murghi": "chicken", "gosht": "meat"}
+
+
+def _food_word(intent: dict) -> None:
+    """
+    A food asked for by another name ("tamatar", "aloo", "palak") becomes the ingredient the
+    menus list: searched as said, "tamatar" matched nothing and a chocolate slice won.
+    """
+    from pipeline.ingredients import SPELLING_TO_NAMES, VOCABULARY
+    from tier_1.symbolic_anchoring import CATEGORIES, DISH_NAMES, FOOD_GROUPS
+
+    term = str(intent.get("preferred_category") or "").strip().lower()
+    if not term or term in VOCABULARY or term in FOOD_GROUPS or term in DISH_NAMES:
+        return
+    if any(term.replace(" ", "_") in c for c in CATEGORIES):
+        return
+    names = SPELLING_TO_NAMES.get(term) or ()
+    food = URDU_FOODS.get(term) or (names[0] if len(names) == 1 else None)
+    # "Salmon" and "falafel" are also what dishes are called: searched as said, they find those
+    # dishes by name, which is closer than "fish" or "chickpeas" would be.
+    if food and not _names_a_dish(term):
+        log.info("'%s' is %s", term, food)
+        intent["preferred_category"] = intent["preferred_category_raw_phrase"] = food
+        intent["food_said_as"] = term
+
+
+def _names_a_dish(term: str) -> bool:
+    """Some dish on the menus is called by this word. True when that can't be checked."""
+    from accounts.store import get_driver
+    from tier_1.symbolic_anchoring import name_pattern
+
+    try:
+        records, _, _ = get_driver().execute_query(
+            "MATCH (d:Dish) WHERE toLower(d.name) =~ $p RETURN count(d) > 0 AS any",
+            p=name_pattern(term),
+        )
+        return bool(records and records[0]["any"])
+    except Exception as exc:
+        log.warning("dish names couldn't be checked, so '%s' is searched as said: %s", term, exc)
+        return True
 
 
 def _cuisines(said: str, intent: dict) -> None:
