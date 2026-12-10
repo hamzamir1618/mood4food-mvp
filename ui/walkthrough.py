@@ -8,6 +8,8 @@ ranked under. Nothing is reconstructed or estimated, so a number on this panel i
 pipeline saw, and a step that didn't happen isn't told.
 """
 
+import re
+
 from tier_1 import asks as asking
 from tier_1 import query_words
 
@@ -60,7 +62,8 @@ def rules_words(intent: dict) -> list[str]:
 
 
 def _read(intent: dict, asks: list[asking.Ask]) -> str:
-    parts = [a.words for a in asks if a.kind != "budget"]
+    answered = intent.get("cuisine_answered")  # said as "You told me", not as the words
+    parts = [a.words for a in asks if a.kind != "budget" and a.key != answered]
     budget = next((a for a in asks if a.kind == "budget"), None)
     if budget:
         parts.append(budget.words)
@@ -71,7 +74,9 @@ def _read(intent: dict, asks: list[asking.Ask]) -> str:
     avoided = query_words.avoided_cooking(raw)
     if avoided:  # "not fried or grilled"
         parts.append("not " + " or ".join(m for m in ("fried", "grilled") if m in avoided))
-    parts += rules_words(intent)
+    # Rules from the saved profile or said earlier have their own lines; these are the words'
+    elsewhere = {*(intent.get("from_profile") or []), *(intent.get("remembered") or [])}
+    parts += [w for w in rules_words(intent) if w not in elsewhere]
     if intent.get("sweets_of") == "desi":  # the café category is only how it's searched
         parts = ["desi sweet" if p == asking.CUISINE_WORDS["cafe_bakery"] else p for p in parts]
     parts = list(dict.fromkeys(parts))  # "pizza" the cuisine and the dish is said once
@@ -112,7 +117,7 @@ def _weighed_flavours(intent: dict, asks: list[asking.Ask]) -> list[str]:
     ]
 
 
-def _from_trace(trace: list[dict], counts: dict) -> list[str]:
+def _from_trace(trace: list[dict], counts: dict, answered: str = "") -> list[str]:
     out: list[str] = []
     said: set[str] = set()
     matched = 0
@@ -125,6 +130,10 @@ def _from_trace(trace: list[dict], counts: dict) -> list[str]:
                 out.append(
                     f"You named a drink, so I looked at the drinks too: "
                     f"{_n(count, 'dish or drink', 'dishes and drinks')} match “{_pretty(asked)}”."
+                )
+            elif count and asked == answered:  # chosen by answering a question
+                out.append(
+                    f"You chose {_pretty(asked)}, so I searched its {_n(count, 'dish', 'dishes')}."
                 )
             elif count:
                 out.append(f"{_n(count, 'dish', 'dishes')} of those match “{_pretty(asked)}”.")
@@ -217,9 +226,16 @@ def _from_trace(trace: list[dict], counts: dict) -> list[str]:
         elif kind == "avoid_cooking":
             out.append(f"{count:,} of them aren't {asked}, going by their names, so I kept those.")
         elif kind == "meaning":
+            from tier_1.context_search import ROMAN_URDU
+
+            # "baarish" is compared as "rainy weather": say so, or the line reads as a shrug
+            heard = [w for w in ROMAN_URDU if re.search(rf"\b{re.escape(w)}\b", asked or "")]
+            heard = [w for w in heard if not any(w != o and w in o for o in heard)]  # the phrase
+            urdu = [f"“{w}” as {ROMAN_URDU[w].split(',')[0]}" for w in heard]
+            read = f" I read {_join(urdu)}." if urdu else ""
             out.append(
                 f"No rule reads “{asked}”, so I compared your words with each dish's description "
-                f"and kept the {count:,} closest in meaning."
+                f"and kept the {count:,} closest in meaning.{read}"
             )
         elif kind == "closest":
             if count:
@@ -290,6 +306,9 @@ def steps(evaluation: dict, conversation, blueprint: dict) -> list[dict]:
     if chose.get("text"):
         say("chose", f"Then you chose: {chose['text']}.")
     say("read", _read(intent, asks))
+    saved = intent.get("from_profile") or []
+    if saved:
+        say("remembered", f"From your saved profile: {_join(saved)}. I keep those every time.")
     earlier = intent.get("remembered") or []
     if earlier:
         say(
@@ -330,7 +349,8 @@ def steps(evaluation: dict, conversation, blueprint: dict) -> list[dict]:
             if left
             else f"None of them costs {budget.words}.",
         )
-    for line in _from_trace(evaluation.get("trace") or [], counts):
+    answered = str(intent.get("cuisine_answered") or "")
+    for line in _from_trace(evaluation.get("trace") or [], counts, answered):
         say("narrow", line)
     for line in _conversation(conversation):
         say("answer", line)

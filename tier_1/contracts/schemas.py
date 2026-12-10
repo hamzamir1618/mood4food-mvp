@@ -42,6 +42,8 @@ class GroundedIntent(BaseModel):
     sweets_of: Optional[str] = None
     served: Optional[str] = None  # "cold": dishes served cold, found by name
     food_said_as: Optional[str] = None  # "tamatar", when the food is searched as "tomato"
+    cuisine_answered: Optional[str] = None  # the cuisine came from answering a question
+    from_profile: List[str] = Field(default_factory=list)  # rules the saved profile added
     # Cuisines the words named that the search couldn't use ("fast food" beside "desi sweet")
     cuisines_unused: List[str] = Field(default_factory=list)
 

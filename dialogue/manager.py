@@ -251,6 +251,31 @@ def _trade_off(request: Request, conversation: Conversation | None, option_id: s
     return _recommendation(request, fresh, blueprint, option["then"])
 
 
+def _search_cuisine(request: Request, category: str) -> None:
+    """
+    A cuisine chosen after the request was searched by meaning ("baarish horahi"): search again
+    within that cuisine. The search kept the 100 dishes closest in meaning of all of them, and
+    filtering those to one cuisine left as few as one, which then won unweighed. Searched
+    again, it's the continental dishes closest to rain. Without a search by meaning the pool
+    already holds every dish of the cuisine, and filtering it is the same answer, faster.
+    """
+    from api.pipeline import recommend_intent
+
+    evaluation, _ = pool.held(request.state.session_id)
+    if not any(t.get("step") == "meaning" for t in evaluation.get("trace") or []):
+        return
+    intent = evaluation.get("source_intent") or {}
+    recommend_intent(
+        request,
+        {
+            **intent,
+            "preferred_category": category,
+            "preferred_category_raw_phrase": category,
+            "cuisine_answered": category,  # the walkthrough says it as the answer, not the words
+        },
+    )
+
+
 def _answer(request: Request, conversation: Conversation, value: str, chip: dict) -> dict:
     session_id = request.state.session_id
     slot = conversation.pending.slot
@@ -269,6 +294,8 @@ def _answer(request: Request, conversation: Conversation, value: str, chip: dict
     conversation.asked.append(slot)
     conversation.pending = None
     adjustments = conversation.adjustments.merged(chip["adjust"])
+    if chip["adjust"].get("category"):
+        _search_cuisine(request, chip["adjust"]["category"])
     blueprint = pool.rerank(session_id, adjustments)
     if blueprint is None:  # offered answers are checked first; a typed one may not fit
         reply = f"Nothing fits “{chip['label']}”, so here's my pick without it."
