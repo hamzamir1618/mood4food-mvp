@@ -118,6 +118,7 @@ def read_request(
             intent["preferred_category"] = intent["preferred_category_raw_phrase"] = cuisine
             log.info("the words name the cuisine '%s'", cuisine)
     _food_word(intent)
+    _also_asked(said, intent)
     _cuisines(said, intent)
     location = _place(said, intent, location)
     # Two things asked for that pull apart ("not spicy but hot"): each is said, with the side kept
@@ -144,10 +145,12 @@ def _food_word(intent: dict) -> None:
     menus list: searched as said, "tamatar" matched nothing and a chocolate slice won.
     """
     from pipeline.ingredients import SPELLING_TO_NAMES, VOCABULARY
-    from tier_1.symbolic_anchoring import CATEGORIES, DISH_NAMES, FOOD_GROUPS
+    from tier_1.symbolic_anchoring import CATEGORIES, DISH_NAMES, FOOD_GROUPS, named_drink
 
     term = str(intent.get("preferred_category") or "").strip().lower()
     if not term or term in VOCABULARY or term in FOOD_GROUPS or term in DISH_NAMES:
+        return
+    if named_drink(term):  # "chai" is a drink to find by name, not the ingredient tea
         return
     if any(term.replace(" ", "_") in c for c in CATEGORIES):
         return
@@ -159,6 +162,52 @@ def _food_word(intent: dict) -> None:
         log.info("'%s' is %s", term, food)
         intent["preferred_category"] = intent["preferred_category_raw_phrase"] = food
         intent["food_said_as"] = term
+
+
+# "chai and cake rusk", "chai with samosa": the parts of a request that names two things
+_PARTS = re.compile(r"\s*(?:,|\+|&|\band\b|\bwith\b|\bplus\b|\balong with\b)\s*", re.I)
+_FILLER = re.compile(
+    r"\b(i|i'd|i'm|need|want|wanna|would|like|some|a|an|me|give|get|have|please|pls|also|"
+    r"something|smth|one|cup|of|the|my|kuch|chahiye|do|de|dena)\b",
+    re.I,
+)
+
+
+def _also_asked(said: str, intent: dict) -> None:
+    """
+    A drink asked for with something else ("i need chai and cake rusk"): the drink is searched,
+    and the other thing is said, with whether any menu has it, rather than silently dropped.
+    """
+    from tier_1.symbolic_anchoring import DRINK_NAMES, named_drink
+
+    asked = str(intent.get("preferred_category") or "").strip().lower()
+    kind = named_drink(asked)  # "chai" is searched as the tea family; it's said as "chai"
+    if not kind:
+        return
+    names = {*DRINK_NAMES.get(kind, (kind,)), asked}
+    drink = next(  # the drink as it was said: "chai", not the family's "tea"
+        (
+            n
+            for n in sorted(names, key=len, reverse=True)
+            if re.search(rf"\b{re.escape(n)}\b", said or "", re.I)
+        ),
+        asked or kind,
+    )
+    for part in _PARTS.split(said or ""):
+        if any(re.search(rf"\b{re.escape(n)}\b", part, re.I) for n in names):
+            continue
+        words = " ".join(_FILLER.sub(" ", part).split()).strip(" .!?").lower()
+        if not re.search(r"[a-z]{3}", words) or len(words.split()) > 4:
+            continue
+        near = next((w for w in words.split() if len(w) > 2 and _names_a_dish(w)), None)
+        intent["also_asked"] = {
+            "words": words,
+            "drink": drink,
+            "found": _names_a_dish(words),
+            "near": near,
+        }
+        log.info("asked for %s with something else: %s", drink, intent["also_asked"])
+        return
 
 
 def _names_a_dish(term: str) -> bool:

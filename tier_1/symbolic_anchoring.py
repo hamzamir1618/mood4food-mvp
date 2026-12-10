@@ -460,6 +460,28 @@ def cuisines_unused_sentence(intent: dict) -> str:
     )
 
 
+def also_asked_sentence(intent: dict) -> str:
+    """ "You also asked for cake rusk, ..." for the second thing a drink was asked for with."""
+    also = intent.get("also_asked") or {}
+    words, drink = also.get("words"), also.get("drink") or "the drink"
+    if not words:
+        return ""
+    if also.get("found"):
+        return (
+            f"You also asked for {words}. I pick one thing at a time, so I went with the "
+            f"{drink}: ask for {words} on its own to see those."
+        )
+    if also.get("near") and also["near"] != words:
+        return (
+            f"You also asked for {words}, but none of the menus I hold has it (they do have "
+            f"{also['near']}s), so I went with the {drink}."
+        )
+    return (
+        f"You also asked for {words}, but none of the menus I hold has it, so I went with "
+        f"the {drink}."
+    )
+
+
 def _said_of(intent: dict) -> list[str]:
     """What the request is owed about itself: a place the menus don't cover, and two asks that
     pull against each other (api/pipeline.read_request records both)."""
@@ -467,6 +489,9 @@ def _said_of(intent: dict) -> list[str]:
     unused = cuisines_unused_sentence(intent)
     if unused:
         out.append(unused)
+    also = also_asked_sentence(intent)
+    if also:
+        out.append(also)
     place = intent.get("place") or {}
     if place.get("kind") == "city":
         out.append(
@@ -480,6 +505,12 @@ def _said_of(intent: dict) -> list[str]:
 
 # A drink goes by several names on Islamabad menus; asking for one finds them all.
 _TEA = ("tea", "chai", "chaye", "chaey", "doodh patti", "karak", "milk tea")
+# Asked for as chai, a tea is hot milk tea. "Tea" on its own still finds every tea.
+CHAI = ("chai", "chaye", "chaey", "doodh patti", "karak", "milk tea")
+NOT_CHAI = (
+    "ice", "iced", "cold", "green", "black", "hibiscus", "jasmine", "cascara", "herbal",
+    "peach", "lemon", "strawberry", "mango", "pomegranate", "fruit",
+)  # fmt: skip
 _COFFEE = ("coffee", "latte", "cappuccino", "espresso", "americano", "mocha", "flat white")
 DRINK_NAMES = {
     **{name: _TEA for name in _TEA},
@@ -512,7 +543,10 @@ def name_pattern(term: str) -> str:
     """
     names = DRINK_NAMES.get(term, (term,))
     either = "|".join(r"\Q" + n.replace(r"\E", "") + r"\E" for n in names)
-    return r".*(?<![a-z0-9])(?:" + either + r")(?:s|es)?(?![a-z0-9]).*"
+    pattern = r".*(?<![a-z0-9])(?:" + either + r")(?:s|es)?(?![a-z0-9]).*"
+    if term in CHAI:  # chai is hot milk tea: not a peach iced tea, a green tea or a black tea
+        pattern = r"(?!.*(?<![a-z])(?:" + "|".join(NOT_CHAI) + r")(?![a-z]))" + pattern
+    return pattern
 
 
 def requested_match(term: str | None) -> dict:
