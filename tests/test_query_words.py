@@ -89,7 +89,7 @@ def test_an_area_named_in_the_request_sets_the_location(text, label):
         ("anything with delivery", "check what's available for delivery"),
         ("is it open now", "know a restaurant's opening hours"),
         ("somewhere for a date night", "judge a restaurant's atmosphere"),
-        ("something cold", "know how a dish is served"),
+        ("something piping hot", "know how a dish is served"),
     ],
 )
 def test_an_unsupported_request_is_named_not_ignored(text, phrase):

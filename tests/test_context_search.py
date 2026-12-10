@@ -90,12 +90,13 @@ def test_hot_weather_is_not_spice():
 
 @pytest.mark.parametrize("text", ["I have a cold", "it's cold outside", "cold weather food"])
 def test_a_cold_day_or_a_cold_is_not_a_cold_dish(text):
-    assert query_words.unsupported(text) == []
+    assert not query_words.wants_cold(text)
 
 
 @pytest.mark.parametrize("text", ["something cold", "I'd have a cold drink", "iced coffee"])
 def test_a_cold_dish_still_is(text):
-    assert query_words.unsupported(text) == ["know how a dish is served"]
+    # Found by name now (symbolic_anchoring.SERVED_COLD), so no longer something it can't do
+    assert query_words.wants_cold(text) and query_words.unsupported(text) == []
 
 
 # ── It only narrows ──────────────────────────────────────────────────────────

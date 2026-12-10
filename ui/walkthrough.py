@@ -184,6 +184,22 @@ def _from_trace(trace: list[dict], counts: dict) -> list[str]:
                 f"The menus list every dessert as café food, so I looked for desi sweets by "
                 f"name: {count:,} of them."
             )
+        elif kind == "served_cold" and step.get("relaxed") and not count:
+            out.append(
+                "None of them is served cold, going by their names, so I kept them all and "
+                "ranked them on the rest of your request."
+            )
+        elif kind == "served_cold" and step.get("relaxed"):
+            out.append(
+                f"Only {count} of them {'is' if count == 1 else 'are'} served cold, going by "
+                "their names: too few to choose between, so I kept them all and put the cold "
+                "ones first."
+            )
+        elif kind == "served_cold":
+            out.append(
+                f"The menus don't say how a dish is served, so I looked for cold dishes by name "
+                f"(salads, raita, chaat, kulfi, sushi…): {count:,} of them."
+            )
         elif kind == "cooking":
             out.append(f"{count:,} of them are {asked}.")
         elif kind == "meaning":
@@ -268,8 +284,9 @@ def steps(evaluation: dict, conversation, blueprint: dict) -> list[dict]:
         )
     for tension in intent.get("tensions") or []:
         say("tension", tension.get("said") or "")
-    from tier_1.symbolic_anchoring import cuisines_unused_sentence
+    from tier_1.symbolic_anchoring import cannot_sentence, cuisines_unused_sentence, said_in
 
+    say("cannot", cannot_sentence(said_in(intent)))  # "I can't know a restaurant's hours…"
     say("tension", cuisines_unused_sentence(intent))
     say("place", _place(intent.get("place") or {}))
     for r in evaluation.get("relaxations") or []:

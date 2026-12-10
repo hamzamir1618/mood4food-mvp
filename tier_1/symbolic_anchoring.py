@@ -250,6 +250,22 @@ DESI_SWEETS = re.compile(
     r"rabri|sheer|falooda|mithai|ladd?oo|laddu|kalakand|patisa|gulab jaman)\b",
     re.I,
 )
+# Dishes served cold, by their names: no data says how a dish is served. Kheer, hummus, dahi
+# and pudding are left out, because they're also served warm.
+SERVED_COLD = re.compile(
+    r"\b(salads?|raita|chaat|dahi bhall[ae]|dahi bar[ae]y?|gol ?gapp?[ae]y?|pani ?puri|kulfi|"
+    r"ice[- ]?creams?|sundaes?|gelato|falooda|sushi|sashimi|maki|nigiri|uramaki|ceviche|"
+    r"coleslaw|cold|iced|chilled|frozen|cheesecakes?|mousse|trifle)\b",
+    re.I,
+)
+_WARM = re.compile(r"\b(warm|hot|sizzl\w*)\b", re.I)
+
+
+def served_cold(name: str) -> bool:
+    """The dish's name says it is served cold ("Spicy Kani Salad"), and nothing says warm."""
+    return bool(SERVED_COLD.search(name or "")) and not _WARM.search(name or "")
+
+
 # "anything but pizza", "no more burgers", "don't want biryani": the dish is not wanted. The
 # negations are the shared list (tier_1/query_words.py), plus a bare "but".
 _NEGATED = rf"(?:\bbut|{query_words.NEGATION})\s+"
@@ -418,6 +434,8 @@ def relaxation_sentence(relaxations: list[dict], said: str = "", intent: dict | 
     elif mood:
         word = " and ".join(MOOD_WORDS.get(m, m) for m in mood.split("+"))  # "sweet+spice"
         gave_up = f"Nothing here is properly {word}, so this is the closest I have."
+    elif any(r.get("constraint") == "served_cold" for r in relaxations):
+        gave_up = "Too few dishes here are served cold, so this is the closest I have."
     else:
         gave_up = ""
     return " ".join(s for s in (*clashes, cannot, gave_up, *_said_of(intent or {})) if s)
@@ -1361,6 +1379,25 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
             candidates = kept
         trace.append({"step": "desi_sweets", "relaxed": too_few, "count": len(kept)})
 
+    # "Something cold": the dishes whose names say they're served cold. With too few, the
+    # request is widened like a flavour, and the trade-offs say what would find more.
+    if intent.get("served") == "cold" and "served:cold" not in aside and candidates:
+        kept = [c for c in candidates if served_cold(c.get("name") or "")]
+        too_few = len(kept) < 3
+        if too_few:
+            relaxations.append(
+                {
+                    "constraint": "served_cold",
+                    "old_value": "cold",
+                    "new_value": None,
+                    "reason": "few_candidates_found",
+                }
+            )
+        else:
+            log.info("served cold: the candidates went from %d to %d", len(candidates), len(kept))
+            candidates = kept
+        trace.append({"step": "served_cold", "relaxed": too_few, "count": len(kept)})
+
     # A flavour the request doesn't want ("not sweet", "not too spicy"): the dishes that have it
     # are left out, when enough are left without them. Before, "not sweet" only failed to crave
     # sweetness, and a dessert could still win.
@@ -1407,7 +1444,7 @@ def run_anchoring_pipeline(intent_dict: dict = None) -> dict:
     widened = [
         r
         for r in relaxations
-        if r.get("constraint") == "named_dish"
+        if r.get("constraint") in ("named_dish", "served_cold")
         or str(r.get("constraint", "")).startswith("minimum_relevance_")
         or (r.get("constraint") == "preferred_category" and not named_hit)
     ]

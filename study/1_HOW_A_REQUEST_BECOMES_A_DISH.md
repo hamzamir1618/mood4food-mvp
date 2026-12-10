@@ -89,6 +89,7 @@ In order:
 3. **An ingredient named** ("chicken karahi" → karahis that say chicken).
 4. **Flavour**: the strongest flavour you asked for must be at least **0.4** on the dish's 0-to-1 scale. Example: 530 → **93** spicy dishes. Two flavours ("sweet and spicy") must both be ≥ 0.4.
 5. **Desi sweets**: "desi" + "sweet" keeps halwa, kheer, gulab jamun and the like by name.
+   **Served cold**: "something cold" keeps dishes whose names say they're cold (salads, raita, chaat, kulfi, sushi), because no data says how a dish is served. If the cold dishes are in another cuisine, the trade-off box offers to switch: "Try Chinese or Asian instead".
 6. **Flavours you don't want** ("not sweet") are removed.
 7. **Cooking method** ("grilled", "not fried").
 8. **Closeness**: if something had to be loosened, each dish gets a "how much of what you asked does it meet" count, and those closest go first.
