@@ -17,4 +17,14 @@ def apply_dietary_profile(intent: dict, dietary: DietaryProfile) -> dict:
         "vegan",
     )
     merged["is_halal"] = bool(intent.get("is_halal")) or dietary.halal_only
+    # What the profile added, so the walkthrough can say where it came from: "halal" read off
+    # a saved profile isn't something the words said.
+    added = [f"no {a}" for a in sorted(set(dietary.allergies) - asked)]
+    if merged["is_vegan"] and not intent.get("is_vegan"):
+        added.append("vegan")
+    elif merged["is_vegetarian"] and not intent.get("is_vegetarian"):
+        added.append("vegetarian")
+    if merged["is_halal"] and not intent.get("is_halal"):
+        added.append("halal")
+    merged["from_profile"] = sorted({*(intent.get("from_profile") or []), *added})
     return merged
