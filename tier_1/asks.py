@@ -100,7 +100,7 @@ class Ask:
     """One thing a request asked for. `id` is stable: it is what a trade-off sets aside."""
 
     id: str  # "budget", "dish:karahi", "food:chicken", "cuisine:afghan", "taste:spice"
-    kind: str  # budget | dish | food | cuisine | taste
+    kind: str  # budget | dish | food | cuisine | taste | served
     key: str  # the dish, food, category or flavour; the limit for a budget
     words: str  # how a sentence names it: "Rs 200 or less", "karahi", "chicken", "spicy"
 
@@ -184,6 +184,8 @@ def asks_of(intent: dict) -> list[Ask]:
         add(Ask(f"dish:{dish}", "dish", dish, dish))
     for food in sorted(asked_proteins(intent)):
         add(Ask(f"food:{food}", "food", food, food))
+    if intent.get("served") == "cold":
+        add(Ask("served:cold", "served", "cold", "served cold"))
     return list(out.values())
 
 
@@ -198,6 +200,10 @@ def degree(ask: Ask, dish: dict) -> float:
         return 1.0 if value >= MOOD_FLOOR else 0.5 if value >= MOOD_HINT else 0.0
     if ask.kind == "cuisine":
         return 1.0 if (dish.get("category") or "") == ask.key else 0.0
+    if ask.kind == "served":
+        from tier_1.symbolic_anchoring import served_cold
+
+        return 1.0 if served_cold(name) else 0.0
     if ask.kind == "dish":
         if _names(_spellings(ask.key)).search(name):
             return 1.0
@@ -265,7 +271,10 @@ def phrase(asks: list[Ask]) -> str:
     """The request in a few words, as a menu would say it: "spicy chicken karahi"."""
     order = {"taste": 0, "cuisine": 1, "food": 2, "dish": 3}
     words = [a.words for a in sorted(asks, key=lambda a: order.get(a.kind, 9)) if a.kind in order]
-    return " ".join(dict.fromkeys(words))  # "pizza" the cuisine and the dish is said once
+    said = " ".join(dict.fromkeys(words))  # "pizza" the cuisine and the dish is said once
+    if any(a.kind == "served" for a in asks):  # "spicy and served cold"
+        said = f"{said} and served cold" if said else "served cold"
+    return said
 
 
 # ── Conflicts: asking for what your own rules forbid ─────────────────────────

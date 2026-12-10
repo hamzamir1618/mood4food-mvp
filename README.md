@@ -1,6 +1,6 @@
 # Overview
 
-# Architecture
+Mood4Food recommends one dish from real Islamabad restaurant menus. You say what you feel like in plain words; a language model reads the sentence, and fixed rules over a Neo4j dish graph filter, score and explain the pick. How the scoring works is in [docs/DECISION_CORE.md](docs/DECISION_CORE.md); a plain-language study guide is in [study/](study/).
 
 # Setup
 
@@ -74,4 +74,4 @@ pytest tests/
 ```
 
 # Deployment
-See [DEPLOYMENT_RUNBOOK.md](DEPLOYMENT_RUNBOOK.md) for deployment instructions.
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for deployment instructions.

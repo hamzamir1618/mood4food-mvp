@@ -153,19 +153,27 @@ UNSUPPORTED = (
         "judge a restaurant's atmosphere",
     ),
     (
-        # The food's temperature, not the weather's ("cold outside") or an illness ("I have a cold")
-        re.compile(
-            r"\b(?:cold(?=\s+(?:drinks?|beverages?|coffee|tea|water|shakes?|desserts?|soups?|"
-            r"noodles|food|dish|dishes|meals?))|"
-            r"(?<!have a )(?<!got a )(?<!caught a )(?<!it's )(?<!it’s )(?<!it is )"
-            r"(?<!i'm )(?<!i’m )(?<!i am )(?<!so )(?<!feeling )(?<!feel )(?<!getting )cold"
-            r"(?!\s+(?:outside|out|weather|days?|nights?|evenings?|mornings?|winters?|today|tonight))|"
-            r"chilled|iced|piping hot|served hot)\b",
-            re.I,
-        ),
+        # Served hot: no data says so, and "hot" alone is read as spice. Served cold is found by
+        # name (COLD_ASKED, symbolic_anchoring.SERVED_COLD).
+        re.compile(r"\b(piping hot|served hot)\b", re.I),
         "know how a dish is served",
     ),
 )
+# The food's temperature, not the weather's ("cold outside") or an illness ("I have a cold")
+COLD_ASKED = re.compile(
+    r"\b(?:cold(?=\s+(?:drinks?|beverages?|coffee|tea|water|shakes?|desserts?|soups?|"
+    r"noodles|food|dish|dishes|meals?))|"
+    r"(?<!have a )(?<!got a )(?<!caught a )(?<!it's )(?<!it’s )(?<!it is )"
+    r"(?<!i'm )(?<!i’m )(?<!i am )(?<!so )(?<!feeling )(?<!feel )(?<!getting )cold"
+    r"(?!\s+(?:outside|out|weather|days?|nights?|evenings?|mornings?|winters?|today|tonight))|"
+    r"chilled|iced)\b",
+    re.I,
+)
+
+
+def wants_cold(text: str) -> bool:
+    """The request asks for food served cold ("something cold and spicy", "chilled")."""
+    return bool(COLD_ASKED.search(text or ""))
 
 
 def dislikes(text: str) -> list[str]:

@@ -64,6 +64,10 @@ def applied(intent: dict, change: dict) -> dict:
     out = dict(intent)
     if change.get("budget_max_pkr"):
         out["budget_max_pkr"] = float(change["budget_max_pkr"])
+    if change.get("preferred_category"):  # "Try Chinese or Asian instead"
+        out["preferred_category"] = out["preferred_category_raw_phrase"] = change[
+            "preferred_category"
+        ]
     aside = sorted({*(out.get("set_aside") or []), *(change.get("set_aside") or [])})
     out["set_aside"] = aside
     out["mood_vector"] = {
@@ -119,6 +123,14 @@ def options(pool: list[dict], intent: dict, context: dict) -> list[dict]:
         if best["dish_id"] in seen:
             continue  # two ways to the same dish is one option
         seen.add(best["dish_id"])
+        switch = asking.CUISINE_WORDS.get(best.get("category") or "")
+        if ask.kind == "cuisine" and switch and best.get("category") != ask.key:
+            # The rest of the request is met in another cuisine: say which, and choosing it
+            # searches that cuisine, so the pick and the shortlist are what the option named.
+            kept = [c for c in kept if c.get("category") == best["category"]]
+            change = {**change, "preferred_category": best["category"]}
+            label = f"Try {switch} instead"
+            then = f"Switching to {switch}"
         keeps = asking.phrase(wanted) or "dish"
         within = f" at {budget.words}" if budget and ask.kind != "budget" else ""
         out.append(

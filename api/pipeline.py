@@ -128,6 +128,8 @@ def read_request(
             intent["mood_vector"] = {**(intent.get("mood_vector") or {}), "spice": 0.0}
         log.info("the request pulls two ways: %s", [t["id"] for t in tensions])
     intent["surprise"] = query_words.wants_surprise(said)
+    # No data says how a dish is served, but a salad, a raita or a kulfi says it by its name
+    intent["served"] = "cold" if query_words.wants_cold(said) else None
     return intent, location
 
 
