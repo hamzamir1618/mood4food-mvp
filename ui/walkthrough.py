@@ -317,10 +317,16 @@ def steps(evaluation: dict, conversation, blueprint: dict) -> list[dict]:
         )
     for tension in intent.get("tensions") or []:
         say("tension", tension.get("said") or "")
-    from tier_1.symbolic_anchoring import cannot_sentence, cuisines_unused_sentence, said_in
+    from tier_1.symbolic_anchoring import (
+        also_asked_sentence,
+        cannot_sentence,
+        cuisines_unused_sentence,
+        said_in,
+    )
 
     say("cannot", cannot_sentence(said_in(intent)))  # "I can't know a restaurant's hours…"
     say("tension", cuisines_unused_sentence(intent))
+    say("tension", also_asked_sentence(intent))  # "You also asked for cake rusk, ..."
     say("place", _place(intent.get("place") or {}))
     for r in evaluation.get("relaxations") or []:
         if r.get("constraint") == "conflict":
